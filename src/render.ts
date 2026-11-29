@@ -1,6 +1,7 @@
 /** Procedural canvas renderer: every sprite is drawn with primitives. */
 
-import { BARREL_R, type Barrel, type Game, type Player } from './game';
+import { BARREL_R, type Barrel, type BossId, type Game, type Player } from './game';
+import { faceSprite } from './faces';
 import {
   BOSS_GIRDER,
   BOSS_X,
@@ -30,8 +31,6 @@ const C = {
   hat: '#ffd21f',
   skin: '#f2b58a',
   boot: '#2a1a10',
-  fur: '#5a3420',
-  furLight: '#a0663c',
   barrel: '#23466e',
   barrelBand: '#9cc3e8',
   text: '#ffffff',
@@ -61,12 +60,14 @@ export class Renderer {
     drawOilDrum(ctx, t, game.drumFlare);
     drawBarrelStack(ctx);
     drawRescuee(ctx, t, game.phase === 'won');
-    drawBoss(ctx, t, game.boss.throwTick, game.phase === 'won');
+    drawBoss(ctx, t, game.boss.throwTick, game.phase === 'won', game.bossId);
 
     for (const w of game.wrenches) if (!w.taken) drawWrench(ctx, w.x, w.y + Math.sin(t / 12) * 2, -0.6);
     for (const b of game.barrels) drawBarrel(ctx, b);
 
-    if (game.phase !== 'title') drawPlayer(ctx, game.player, t, game.phase === 'dying' ? game.phaseTick : -1);
+    if (game.phase !== 'title' && game.phase !== 'select') {
+      drawPlayer(ctx, game.player, t, game.phase === 'dying' ? game.phaseTick : -1);
+    }
 
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
@@ -500,7 +501,7 @@ function drawWrench(ctx: Ctx, x: number, y: number, angle: number): void {
   ctx.restore();
 }
 
-function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean): void {
+function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bossId: BossId): void {
   const g = GIRDERS[BOSS_GIRDER];
   const feet = surfaceY(g, BOSS_X);
   ctx.save();
@@ -509,74 +510,145 @@ function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean): vo
   const thrown = throwTick >= 36;
   const beat = !lifting && !thrown && !defeated && Math.floor(t / 10) % 6 < 2;
 
-  // Legs.
-  ctx.fillStyle = C.fur;
-  ctx.fillRect(-18, -14, 12, 14);
-  ctx.fillRect(6, -14, 12, 14);
-  // Body & chest.
-  ctx.fillRect(-22, -40, 44, 28);
-  ctx.fillStyle = C.furLight;
-  ctx.fillRect(-14, -36, 28, 20);
-  ctx.fillStyle = C.fur;
-  ctx.fillRect(-1, -34, 2, 16);
+  const face = faceSprite(bossId);
+  const neck = 36; // bottom of the face, above the feet
+  const faceX = Math.round(-face.w / 2);
+  const faceY = -neck - face.h;
+  // Sit the hat on the crown (the oval tip is narrower than the brim).
+  const hatTop = faceY + 1;
+  const suit = '#2a3d55';
+  const suitLite = '#3d5474';
+  const hand = bossId === 1 ? '#b1917e' : '#ce866a';
 
-  // Arms.
-  ctx.fillStyle = C.fur;
+  // Boots and legs.
+  ctx.fillStyle = '#1a1a22';
+  ctx.fillRect(-16, -8, 12, 8);
+  ctx.fillRect(4, -8, 12, 8);
+  ctx.fillStyle = suit;
+  ctx.fillRect(-16, -16, 12, 10);
+  ctx.fillRect(4, -16, 12, 10);
+
+  // Torso in navy coveralls with a reflective stripe.
+  ctx.fillStyle = suit;
+  ctx.fillRect(-20, -40, 40, 26);
+  ctx.fillStyle = suitLite;
+  ctx.fillRect(-14, -36, 28, 16);
+  ctx.fillStyle = C.overalls;
+  ctx.fillRect(-20, -24, 40, 4);
+  // Short neck so the chin meets the coveralls.
+  ctx.fillStyle = hand;
+  ctx.fillRect(-6, -42, 12, 8);
+
+  // Arms, with the barrel held above the hard hat while winding up.
+  const armTop = hatTop - 4;
   if (lifting) {
-    ctx.fillRect(-28, -64, 10, 30);
-    ctx.fillRect(18, -64, 10, 30);
-    // Barrel overhead (edge-on).
+    ctx.fillStyle = suit;
+    ctx.fillRect(-28, armTop, 10, -armTop - 20);
+    ctx.fillRect(18, armTop, 10, -armTop - 20);
+    ctx.fillStyle = hand;
+    ctx.fillRect(-28, armTop, 10, 8);
+    ctx.fillRect(18, armTop, 10, 8);
+    const by = hatTop - 16;
     ctx.fillStyle = C.barrel;
-    ctx.fillRect(-16, -74, 32, 16);
+    ctx.fillRect(-16, by, 32, 16);
     ctx.fillStyle = C.barrelBand;
-    ctx.fillRect(-16, -70, 32, 2);
-    ctx.fillRect(-16, -62, 32, 2);
+    ctx.fillRect(-16, by + 4, 32, 2);
+    ctx.fillRect(-16, by + 12, 32, 2);
   } else if (thrown) {
+    ctx.fillStyle = suit;
     ctx.fillRect(-30, -40, 10, 24);
     ctx.fillRect(20, -34, 30, 9);
+    ctx.fillStyle = hand;
+    ctx.fillRect(-30, -20, 10, 6);
+    ctx.fillRect(44, -34, 6, 9);
   } else if (beat) {
-    ctx.fillRect(-20, -34, 16, 9);
-    ctx.fillRect(4, -34, 16, 9);
+    ctx.fillStyle = suit;
+    ctx.fillRect(-26, -44, 10, 20);
+    ctx.fillRect(16, -44, 10, 20);
+    ctx.fillStyle = hand;
+    ctx.fillRect(-26, -48, 10, 8);
+    ctx.fillRect(16, -48, 10, 8);
   } else {
-    ctx.fillRect(-30, -38, 10, 34);
-    ctx.fillRect(20, -38, 10, 34);
+    ctx.fillStyle = suit;
+    ctx.fillRect(-28, -38, 10, 30);
+    ctx.fillRect(18, -38, 10, 30);
+    ctx.fillStyle = hand;
+    ctx.fillRect(-28, -12, 10, 6);
+    ctx.fillRect(18, -12, 10, 6);
   }
 
-  // Head with hard hat.
-  ctx.fillStyle = C.fur;
-  ctx.fillRect(-14, -56, 28, 18);
-  ctx.fillStyle = C.furLight;
-  ctx.fillRect(-10, -48, 20, 9);
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(-9, -53, 6, 4);
-  ctx.fillRect(3, -53, 6, 4);
-  ctx.fillStyle = defeated ? '#000' : '#e01010';
-  ctx.fillRect(-6, -52, 3, 3);
-  ctx.fillRect(3, -52, 3, 3);
-  ctx.fillStyle = '#000';
-  // Angry brows.
-  ctx.beginPath();
-  ctx.moveTo(-11, -57);
-  ctx.lineTo(-2, -54);
-  ctx.lineTo(-2, -52);
-  ctx.lineTo(-11, -55);
-  ctx.moveTo(11, -57);
-  ctx.lineTo(2, -54);
-  ctx.lineTo(2, -52);
-  ctx.lineTo(11, -55);
-  ctx.fill();
-  // Mouth: teeth when throwing.
-  ctx.fillRect(-6, -43, 12, 3);
-  if (thrown || lifting) {
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(-5, -43, 10, 1);
-  }
+  // Pixel-art face in place of the old gorilla head.
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(face.canvas, faceX, faceY);
+
+  // Hard hat perched on the hair.
   ctx.fillStyle = C.hat;
-  ctx.fillRect(-15, -64, 30, 8);
-  ctx.fillRect(-18, -57, 36, 3);
+  ctx.fillRect(-15, hatTop, 30, 8);
+  ctx.fillRect(-18, hatTop + 7, 36, 3);
   ctx.fillStyle = '#c99a00';
-  ctx.fillRect(-2, -64, 4, 8);
+  ctx.fillRect(-2, hatTop, 4, 8);
   ctx.restore();
+}
+
+function drawSelect(ctx: Ctx, game: Game): void {
+  const blink = Math.floor(game.tick / 30) % 2 === 0;
+  const scale = 5;
+  const slotW = 24 * scale + 28;
+  const slotH = 34 * scale + 28;
+  const gap = 24;
+  const totalW = slotW * 2 + gap;
+  const panelW = totalW + 40;
+  const panelH = 70 + slotH + 78;
+  const px = (W - panelW) / 2;
+  const py = (H - panelH) / 2 - 10;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.78)';
+  ctx.fillRect(px, py, panelW, panelH);
+  ctx.strokeStyle = C.hat;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px, py, panelW, panelH);
+
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillStyle = C.hat;
+  ctx.fillText('CHOOSE YOUR BOSS', W / 2, py + 28);
+  ctx.font = 'bold 11px monospace';
+  ctx.fillStyle = '#9fd0ff';
+  ctx.fillText('Who throws the oil barrels?', W / 2, py + 46);
+
+  const ids: readonly BossId[] = [1, 2];
+  const labels = ['Boss 1', 'Boss 2'];
+  const startX = (W - totalW) / 2;
+  ctx.imageSmoothingEnabled = false;
+  ids.forEach((id, i) => {
+    const face = faceSprite(id);
+    const sx = startX + i * (slotW + gap);
+    const sy = py + 58;
+    const selected = game.bossId === id;
+    ctx.fillStyle = selected ? 'rgba(255,210,31,0.18)' : 'rgba(20,30,48,0.9)';
+    ctx.fillRect(sx, sy, slotW, slotH);
+    ctx.strokeStyle = selected ? C.hat : '#4c5d6e';
+    ctx.lineWidth = selected ? 3 : 1;
+    ctx.strokeRect(sx + 0.5, sy + 0.5, slotW - 1, slotH - 1);
+
+    const dw = face.w * scale;
+    const dh = face.h * scale;
+    const dx = Math.round(sx + (slotW - dw) / 2);
+    const dy = Math.round(sy + (slotH - dh) / 2);
+    ctx.drawImage(face.canvas, 0, 0, face.w, face.h, dx, dy, dw, dh);
+
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = selected ? C.hat : C.text;
+    ctx.textAlign = 'center';
+    ctx.fillText(labels[i]!, sx + slotW / 2, sy + slotH + 20);
+  });
+
+  ctx.font = 'bold 11px monospace';
+  ctx.fillStyle = '#fff';
+  ctx.fillText('Left / Right  or  A / D', W / 2, py + panelH - 36);
+  ctx.fillStyle = C.hud;
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText(blink ? 'PRESS ENTER' : '', W / 2, py + panelH - 16);
 }
 
 function drawRescuee(ctx: Ctx, t: number, saved: boolean): void {
@@ -685,11 +757,15 @@ function drawOverlay(ctx: Ctx, game: Game): void {
         [blink ? 'PRESS ENTER' : '', C.hud, 14],
       ]);
       break;
+    case 'select':
+      drawSelect(ctx, game);
+      break;
     case 'won':
       panel([
         ['WORKER RESCUED!', '#7dff8a', 22],
         [`Bonus ${game.bonus}   Score ${game.score}`, '#fff', 14],
         [blink ? 'PRESS ENTER TO PLAY AGAIN' : '', C.hud, 12],
+        ['B or ESC to choose boss', '#9fd0ff', 12],
       ]);
       break;
     case 'gameover':
@@ -697,6 +773,7 @@ function drawOverlay(ctx: Ctx, game: Game): void {
         ['GAME OVER', '#ff4a4a', 24],
         [`Score ${game.score}`, '#fff', 14],
         [blink ? 'PRESS ENTER TO RESTART' : '', C.hud, 12],
+        ['B or ESC to choose boss', '#9fd0ff', 12],
       ]);
       break;
     case 'playing':

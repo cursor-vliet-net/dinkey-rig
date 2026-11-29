@@ -1,6 +1,6 @@
 /** Keyboard state with edge detection, sampled once per fixed update. */
 
-export type Action = 'left' | 'right' | 'up' | 'down' | 'jump' | 'start' | 'pause' | 'mute';
+export type Action = 'left' | 'right' | 'up' | 'down' | 'jump' | 'start' | 'pause' | 'mute' | 'back';
 
 const BINDINGS: Record<string, Action> = {
   ArrowLeft: 'left',
@@ -16,6 +16,8 @@ const BINDINGS: Record<string, Action> = {
   NumpadEnter: 'start',
   KeyP: 'pause',
   KeyM: 'mute',
+  KeyB: 'back',
+  Escape: 'back',
 };
 
 export class Input {

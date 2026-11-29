@@ -19,6 +19,9 @@ import {
 } from './level';
 import type { Input } from './input';
 import type { Sfx } from './audio';
+import type { BossId } from './faces';
+
+export type { BossId } from './faces';
 
 // Tunables (pixels / ticks).
 const GRAVITY = 0.15;
@@ -37,8 +40,11 @@ const BONUS_START = 5000;
 const BONUS_STEP_TICKS = 120;
 const DEATH_TICKS = 150;
 const HIGH_SCORE_KEY = 'dk-oilrig-high';
+const BOSS_KEY = 'rinkey-ding-boss';
+/** Collision / visual height of the boss, from feet to hard-hat top. */
+export const BOSS_H = 80;
 
-export type Phase = 'title' | 'playing' | 'dying' | 'won' | 'gameover';
+export type Phase = 'title' | 'select' | 'playing' | 'dying' | 'won' | 'gameover';
 type PlayerState = 'ground' | 'air' | 'ladder';
 type BarrelState = 'roll' | 'fall' | 'ladder';
 
@@ -92,6 +98,24 @@ export interface Boss {
 const THROW_GRAB = 36; // barrel lifted overhead
 const THROW_END = 56;
 
+
+function loadBoss(): BossId {
+  try {
+    if (localStorage.getItem(BOSS_KEY) === '2') return 2;
+  } catch {
+    /* storage unavailable: ignore */
+  }
+  return 1;
+}
+
+function saveBoss(id: BossId): void {
+  try {
+    localStorage.setItem(BOSS_KEY, String(id));
+  } catch {
+    /* storage unavailable: ignore */
+  }
+}
+
 export class Game {
   phase: Phase = 'title';
   tick = 0;
@@ -108,6 +132,7 @@ export class Game {
   popups: Popup[] = [];
   wrenches: Wrench[] = [];
   boss: Boss = { cooldown: 0, throwTick: 0 };
+  bossId: BossId = loadBoss();
   private barrelsThrown = 0;
 
   constructor(
@@ -159,9 +184,21 @@ export class Game {
 
     switch (this.phase) {
       case 'title':
+        if (input.wasPressed('start')) this.setPhase('select');
+        break;
+      case 'select':
+        if (input.wasPressed('left')) this.bossId = 1;
+        if (input.wasPressed('right')) this.bossId = 2;
+        if (input.wasPressed('back')) this.setPhase('title');
+        if (input.wasPressed('start')) {
+          saveBoss(this.bossId);
+          this.newGame();
+        }
+        break;
       case 'won':
       case 'gameover':
         if (input.wasPressed('start')) this.newGame();
+        if (input.wasPressed('back')) this.setPhase('select');
         break;
       case 'dying':
         if (++this.phaseTick >= DEATH_TICKS) {
@@ -474,8 +511,8 @@ export class Game {
     if (smashed.size > 0) this.barrels = this.barrels.filter((b) => !smashed.has(b));
 
     // Touching the boss is fatal too.
-    const bossTop = surfaceY(GIRDERS[BOSS_GIRDER], BOSS_X) - 52;
-    if (px1 > BOSS_X - 24 && px0 < BOSS_X + 24 && py1 > bossTop && py0 < bossTop + 52) this.kill();
+    const bossTop = surfaceY(GIRDERS[BOSS_GIRDER], BOSS_X) - BOSS_H;
+    if (px1 > BOSS_X - 24 && px0 < BOSS_X + 24 && py1 > bossTop && py0 < bossTop + BOSS_H) this.kill();
   }
 
   private addScore(points: number, x: number, y: number): void {
