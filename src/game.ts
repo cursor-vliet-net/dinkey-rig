@@ -78,7 +78,7 @@ export interface Splat {
 
 /** Corrosion amount (0..1) tied to the bonus timer. Starts as a sliver at the right end. */
 export function corrosionFromBonus(bonus: number): number {
-  return Math.min(1, 0.08 + 0.92 * 1.1 * (1 - bonus / BONUS_START));
+  return Math.min(1, 0.08 + 0.92 * 1.32 * (1 - bonus / BONUS_START));
 }
 
 export type FallKind = 'girder' | 'beam' | 'ladder' | 'player' | 'boss' | 'bucket' | 'brush' | 'drum' | 'shard';
@@ -331,7 +331,7 @@ export class Game {
           this.sfx.jump();
           break;
         }
-        if (p.wrench === 0 && (inp.isDown('up') || inp.isDown('down'))) {
+        if ((inp.isDown('up') || inp.isDown('down'))) {
           const up = inp.isDown('up');
           const l = LADDERS.find(
             (l) => Math.abs(l.x - p.x) <= LADDER_GRAB && (up ? l.lower : l.upper) === p.girder,

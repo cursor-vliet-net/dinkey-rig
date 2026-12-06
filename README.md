@@ -32,7 +32,7 @@ rig collapses. After the fall, a black screen shows **GAME OVER** and
 **TRY AGAIN**. Running out of lives uses the regular game-over panel.
 
 Paint brushes (wooden handle, metal ferrule, wet bristles) hang on the decks.
-While you hold one, you swing it; smashing a bucket is worth 300 points and
+While you hold one, you swing it and can still climb ladders (but not jump); smashing a bucket is worth 300 points and
 leaves a lasting coloured splat on that deck. Buckets that roll into the MIX
 drum at the bottom splash colour into the tray.
 

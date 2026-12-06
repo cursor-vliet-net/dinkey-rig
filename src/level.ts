@@ -31,7 +31,7 @@ export const GIRDERS: readonly Girder[] = [
   { x1: 0, y1: 276, x2: 412, y2: 290 },
   { x1: 36, y1: 220, x2: 448, y2: 206 },
   { x1: 0, y1: 140, x2: 412, y2: 152 },
-  { x1: 120, y1: 86, x2: 382, y2: 86 },
+  { x1: 120, y1: 86, x2: 330, y2: 86 },
 ];
 
 export const TOP_GIRDER = GIRDERS.length - 1;
