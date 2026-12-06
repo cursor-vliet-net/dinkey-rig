@@ -42,7 +42,7 @@ const DEATH_TICKS = 150;
 const HIGH_SCORE_KEY = 'dk-oilrig-high';
 const BOSS_KEY = 'rinkey-ding-boss';
 /** Collision / visual height of the boss, from feet to hard-hat top. */
-export const BOSS_H = 80;
+export const BOSS_H = 62;
 
 export type Phase = 'title' | 'select' | 'playing' | 'dying' | 'won' | 'gameover';
 type PlayerState = 'ground' | 'air' | 'ladder';

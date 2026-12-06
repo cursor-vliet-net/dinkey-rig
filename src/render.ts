@@ -511,90 +511,90 @@ function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bos
   const beat = !lifting && !thrown && !defeated && Math.floor(t / 10) % 6 < 2;
 
   const face = faceSprite(bossId);
-  const neck = 36; // bottom of the face, above the feet
+  const neck = 34; // bottom of the face, above the feet
   const faceX = Math.round(-face.w / 2);
   const faceY = -neck - face.h;
-  // Sit the hat on the crown (the oval tip is narrower than the brim).
+  // Hat sits on the crown, covering the top hair but not the eyes.
   const hatTop = faceY + 1;
   const suit = '#2a3d55';
   const suitLite = '#3d5474';
-  const hand = bossId === 1 ? '#b1917e' : '#ce866a';
+  const hand = '#d48458';
 
   // Boots and legs.
   ctx.fillStyle = '#1a1a22';
-  ctx.fillRect(-16, -8, 12, 8);
-  ctx.fillRect(4, -8, 12, 8);
+  ctx.fillRect(-14, -8, 11, 8);
+  ctx.fillRect(3, -8, 11, 8);
   ctx.fillStyle = suit;
-  ctx.fillRect(-16, -16, 12, 10);
-  ctx.fillRect(4, -16, 12, 10);
+  ctx.fillRect(-14, -16, 11, 10);
+  ctx.fillRect(3, -16, 11, 10);
 
   // Torso in navy coveralls with a reflective stripe.
   ctx.fillStyle = suit;
-  ctx.fillRect(-20, -40, 40, 26);
+  ctx.fillRect(-18, -38, 36, 24);
   ctx.fillStyle = suitLite;
-  ctx.fillRect(-14, -36, 28, 16);
+  ctx.fillRect(-12, -34, 24, 14);
   ctx.fillStyle = C.overalls;
-  ctx.fillRect(-20, -24, 40, 4);
+  ctx.fillRect(-18, -22, 36, 4);
   // Short neck so the chin meets the coveralls.
   ctx.fillStyle = hand;
-  ctx.fillRect(-6, -42, 12, 8);
+  ctx.fillRect(-5, -40, 10, 8);
 
   // Arms, with the barrel held above the hard hat while winding up.
   const armTop = hatTop - 4;
   if (lifting) {
     ctx.fillStyle = suit;
-    ctx.fillRect(-28, armTop, 10, -armTop - 20);
-    ctx.fillRect(18, armTop, 10, -armTop - 20);
+    ctx.fillRect(-26, armTop, 9, -armTop - 20);
+    ctx.fillRect(17, armTop, 9, -armTop - 20);
     ctx.fillStyle = hand;
-    ctx.fillRect(-28, armTop, 10, 8);
-    ctx.fillRect(18, armTop, 10, 8);
-    const by = hatTop - 16;
+    ctx.fillRect(-26, armTop, 9, 7);
+    ctx.fillRect(17, armTop, 9, 7);
+    const by = hatTop - 14;
     ctx.fillStyle = C.barrel;
-    ctx.fillRect(-16, by, 32, 16);
+    ctx.fillRect(-14, by, 28, 14);
     ctx.fillStyle = C.barrelBand;
-    ctx.fillRect(-16, by + 4, 32, 2);
-    ctx.fillRect(-16, by + 12, 32, 2);
+    ctx.fillRect(-14, by + 3, 28, 2);
+    ctx.fillRect(-14, by + 10, 28, 2);
   } else if (thrown) {
     ctx.fillStyle = suit;
-    ctx.fillRect(-30, -40, 10, 24);
-    ctx.fillRect(20, -34, 30, 9);
+    ctx.fillRect(-26, -38, 9, 22);
+    ctx.fillRect(18, -32, 26, 8);
     ctx.fillStyle = hand;
-    ctx.fillRect(-30, -20, 10, 6);
-    ctx.fillRect(44, -34, 6, 9);
+    ctx.fillRect(-26, -20, 9, 6);
+    ctx.fillRect(38, -32, 6, 8);
   } else if (beat) {
     ctx.fillStyle = suit;
-    ctx.fillRect(-26, -44, 10, 20);
-    ctx.fillRect(16, -44, 10, 20);
+    ctx.fillRect(-24, -42, 9, 18);
+    ctx.fillRect(15, -42, 9, 18);
     ctx.fillStyle = hand;
-    ctx.fillRect(-26, -48, 10, 8);
-    ctx.fillRect(16, -48, 10, 8);
+    ctx.fillRect(-24, -46, 9, 7);
+    ctx.fillRect(15, -46, 9, 7);
   } else {
     ctx.fillStyle = suit;
-    ctx.fillRect(-28, -38, 10, 30);
-    ctx.fillRect(18, -38, 10, 30);
+    ctx.fillRect(-26, -36, 9, 28);
+    ctx.fillRect(17, -36, 9, 28);
     ctx.fillStyle = hand;
-    ctx.fillRect(-28, -12, 10, 6);
-    ctx.fillRect(18, -12, 10, 6);
+    ctx.fillRect(-26, -12, 9, 6);
+    ctx.fillRect(17, -12, 9, 6);
   }
 
   // Pixel-art face in place of the old gorilla head.
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(face.canvas, faceX, faceY);
 
-  // Hard hat perched on the hair.
+  // Hard hat sized to the 18px head, perched on the hair.
   ctx.fillStyle = C.hat;
-  ctx.fillRect(-15, hatTop, 30, 8);
-  ctx.fillRect(-18, hatTop + 7, 36, 3);
+  ctx.fillRect(-11, hatTop, 22, 6);
+  ctx.fillRect(-13, hatTop + 5, 26, 2);
   ctx.fillStyle = '#c99a00';
-  ctx.fillRect(-2, hatTop, 4, 8);
+  ctx.fillRect(-1, hatTop, 3, 6);
   ctx.restore();
 }
 
 function drawSelect(ctx: Ctx, game: Game): void {
   const blink = Math.floor(game.tick / 30) % 2 === 0;
-  const scale = 5;
-  const slotW = 24 * scale + 28;
-  const slotH = 34 * scale + 28;
+  const scale = 8;
+  const slotW = 18 * scale + 28;
+  const slotH = 22 * scale + 28;
   const gap = 24;
   const totalW = slotW * 2 + gap;
   const panelW = totalW + 40;
