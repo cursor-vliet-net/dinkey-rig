@@ -5,7 +5,7 @@ TypeScript + Vite + HTML5 canvas, no framework. Graphics are drawn procedurally,
 except for two tiny embedded pixel-art faces used for the bucket-throwing boss.
 
 Dodge the rolling paint buckets, smash them with a paint brush, and climb to the
-top to paint over a spreading rusty patch before the bonus runs out.
+long top beam to paint over the corrosion creeping in from the right.
 
 ## Play
 
@@ -20,11 +20,16 @@ top to paint over a spreading rusty patch before the bonus runs out.
 
 ## How to win
 
-The top platform has a rusty patch that slowly spreads while you climb — a
-visible timer, also shown as a RUST bar in the HUD. Reach it and the roughneck
-paints it over in brush strokes, using the colour of the last bucket you smashed
-(safety orange if you smashed none). The plate turns to shiny fresh metal, and
-you score a rust bonus for how small the patch still is. Win screen: **RUST FIXED!**
+Corrosion grows along the top beam from the far right toward the left — a
+visible timer, also shown as a CORROSION bar in the HUD. Climb up and walk to
+the corrosion front. The roughneck then paints the corroded stretch in the
+colour of the last bucket you smashed (safety orange if you smashed none).
+The beam turns to shiny fresh metal, and you score a corrosion bonus for how
+much of the beam is still clean. Win screen: **CORROSION FIXED!**
+
+If the front reaches the left end of the beam, the beam snaps and the whole
+rig collapses. After the fall, a black screen shows **GAME OVER** and
+**TRY AGAIN**. Running out of lives uses the regular game-over panel.
 
 Paint brushes (wooden handle, metal ferrule, wet bristles) hang on the decks.
 While you hold one, you swing it; smashing a bucket is worth 300 points and
@@ -61,9 +66,9 @@ The standalone page is the Vite `index.html` with the bundled game script inline
 ## Code layout
 
 - `src/main.ts` fixed-timestep (60 Hz) loop
-- `src/game.ts` state machine, player / bucket / boss simulation, collisions, scoring
+- `src/game.ts` state machine, player / bucket / boss / corrosion simulation
 - `src/level.ts` girder & ladder geometry
-- `src/render.ts` procedural renderer (sky, sea, rust, paint, sprites, HUD, boss-select)
+- `src/render.ts` procedural renderer (sky, sea, corrosion, paint, sprites, HUD, boss-select)
 - `src/faces.ts` embedded pixel-art boss faces
 - `src/input.ts` keyboard with edge detection
 - `src/audio.ts` WebAudio beeps

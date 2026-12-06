@@ -9,7 +9,6 @@ import {
   LADDERS,
   type Ladder,
   PAINT_DRUM_X,
-  RUST_X,
   PLAYER_START,
   TOP_GIRDER,
   W,
@@ -45,7 +44,7 @@ const BOSS_KEY = 'rinkey-ding-boss';
 /** Collision / visual height of the boss, from feet to hard-hat top. */
 export const BOSS_H = 62;
 
-export type Phase = 'title' | 'select' | 'playing' | 'dying' | 'fixing' | 'won' | 'gameover';
+export type Phase = 'title' | 'select' | 'playing' | 'dying' | 'fixing' | 'won' | 'gameover' | 'collapsing' | 'collapsed';
 type PlayerState = 'ground' | 'air' | 'ladder';
 type BarrelState = 'roll' | 'fall' | 'ladder';
 
@@ -59,8 +58,9 @@ export const PAINT = [
   { fill: '#ff7a1a', shade: '#c4520a', hi: '#ffc08a' }, // safety orange
 ] as const;
 export const DEFAULT_PAINT = 5;
-export const RUST_BONUS_MAX = 2000;
+export const CORROSION_BONUS_MAX = 2000;
 const FIX_TICKS = 150;
+const COLLAPSE_TICKS = 160;
 
 export interface PaintColor {
   readonly fill: string;
@@ -76,8 +76,26 @@ export interface Splat {
   seed: number;
 }
 
-export function rustFromBonus(bonus: number): number {
-  return Math.min(1, 0.18 + 0.82 * (1 - bonus / BONUS_START));
+/** Corrosion amount (0..1) tied to the bonus timer. Starts as a sliver at the right end. */
+export function corrosionFromBonus(bonus: number): number {
+  return Math.min(1, 0.08 + 0.92 * (1 - bonus / BONUS_START));
+}
+
+export type FallKind = 'girder' | 'beam' | 'ladder' | 'player' | 'boss' | 'bucket' | 'brush' | 'drum' | 'shard';
+
+export interface Faller {
+  kind: FallKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  delay: number;
+  i: number;
+  w: number;
+  h: number;
+  color: number;
 }
 
 export interface Player {
@@ -170,11 +188,12 @@ export class Game {
   splats: Splat[] = [];
   boss: Boss = { cooldown: 0, throwTick: 0, paintColor: DEFAULT_PAINT };
   bossId: BossId = loadBoss();
-  /** Colour of the last bucket smashed; used to paint over the rust. */
+  /** Colour of the last bucket smashed; used to paint over the corrosion. */
   lastPaintColor = DEFAULT_PAINT;
-  /** Frozen rust amount (0..1) at the moment the player reaches the patch. */
-  rustSize = rustFromBonus(BONUS_START);
-  rustBonus = 0;
+  /** How much of the top beam is corroded (0..1), growing from the right. */
+  corrosion = corrosionFromBonus(BONUS_START);
+  corrosionBonus = 0;
+  fallers: Faller[] = [];
   private barrelsThrown = 0;
 
   constructor(
@@ -215,8 +234,9 @@ export class Game {
     this.boss = { cooldown: 70, throwTick: 0, paintColor: DEFAULT_PAINT };
     this.barrelsThrown = 0;
     this.bonus = BONUS_START;
-    this.rustSize = rustFromBonus(BONUS_START);
-    this.rustBonus = 0;
+    this.corrosion = corrosionFromBonus(BONUS_START);
+    this.corrosionBonus = 0;
+    this.fallers = [];
   }
 
   private setPhase(p: Phase): void {
@@ -243,6 +263,7 @@ export class Game {
         break;
       case 'won':
       case 'gameover':
+      case 'collapsed':
         if (input.wasPressed('start')) this.newGame();
         if (input.wasPressed('back')) this.setPhase('select');
         break;
@@ -261,11 +282,15 @@ export class Game {
       case 'fixing':
         this.stepFixing();
         break;
+      case 'collapsing':
+        this.stepCollapsing();
+        break;
       case 'playing':
         if (input.wasPressed('pause')) this.paused = !this.paused;
         if (this.paused) return;
         this.phaseTick++;
         this.stepPlaying();
+        if (this.phase === 'playing' && this.corrosion >= 1) this.startCollapse();
         break;
     }
     this.tick++;
@@ -276,10 +301,10 @@ export class Game {
   private stepPlaying(): void {
     if (this.phaseTick % BONUS_STEP_TICKS === 0) {
       this.bonus = Math.max(0, this.bonus - 100);
-      this.rustSize = rustFromBonus(this.bonus);
-      if (this.bonus === 0) return this.kill();
     }
-    this.rustSize = rustFromBonus(this.bonus);
+    if (this.corrosion >= 1) return this.startCollapse();
+    this.corrosion = corrosionFromBonus(this.bonus);
+    if (this.corrosion >= 1) return this.startCollapse();
     this.updatePlayer();
     if (this.phase !== 'playing') return;
     this.updateBoss();
@@ -344,7 +369,7 @@ export class Game {
         if (v !== 0) p.walkDist += CLIMB_SPEED;
         if (p.y <= l.top) {
           this.landOn(l.upper, l.top);
-          if (l.upper === TOP_GIRDER) this.startFix();
+          if (l.upper === TOP_GIRDER) this.maybeReachFix();
         } else if (p.y >= l.bottom) {
           this.landOn(l.lower, l.bottom);
         }
@@ -365,7 +390,7 @@ export class Game {
             if (prevY <= sPrev + 0.01 && p.y >= s) {
               if (s - p.airStartY > SAFE_FALL) return this.kill();
               this.landOn(i, s);
-              if (i === TOP_GIRDER) this.startFix();
+              if (i === TOP_GIRDER) this.maybeReachFix();
               return;
             }
           }
@@ -376,6 +401,7 @@ export class Game {
       }
     }
     this.collectWrenches();
+    this.maybeReachFix();
   }
 
   private landOn(girder: number, y: number): void {
@@ -590,18 +616,29 @@ export class Game {
     this.sfx.death();
   }
 
+  /** World x of the advancing corrosion front on the top beam. */
+  corrosionFrontX(): number {
+    const g = GIRDERS[TOP_GIRDER];
+    return g.x2 - this.corrosion * (g.x2 - g.x1);
+  }
+
+  private maybeReachFix(): void {
+    if (this.phase !== 'playing') return;
+    const p = this.player;
+    if (p.girder !== TOP_GIRDER || p.state !== 'ground') return;
+    if (p.x >= this.corrosionFrontX() - 14) this.startFix();
+  }
+
   private startFix(): void {
     if (this.phase !== 'playing') return;
-    this.rustSize = rustFromBonus(this.bonus);
-    this.rustBonus = Math.round((1 - this.rustSize) * RUST_BONUS_MAX);
+    this.corrosion = corrosionFromBonus(this.bonus);
+    this.corrosionBonus = Math.round((1 - this.corrosion) * CORROSION_BONUS_MAX);
     const p = this.player;
     p.state = 'ground';
     p.girder = TOP_GIRDER;
     p.ladder = null;
     p.vx = p.vy = 0;
     p.wrench = 60;
-    if (p.x > RUST_X) p.dir = -1;
-    else p.dir = 1;
     p.y = surfaceY(GIRDERS[TOP_GIRDER], p.x);
     this.setPhase('fixing');
   }
@@ -610,7 +647,7 @@ export class Game {
     this.phaseTick++;
     const p = this.player;
     p.wrench = 60;
-    const target = RUST_X - 18;
+    const target = this.corrosionFrontX() - 10;
     if (Math.abs(p.x - target) > 1.2) {
       p.dir = p.x < target ? 1 : -1;
       p.x += p.dir * 1.2;
@@ -620,7 +657,6 @@ export class Game {
       p.dir = 1;
     }
     p.y = surfaceY(GIRDERS[TOP_GIRDER], p.x);
-    // A stroke sound on each brush sweep.
     if (this.phaseTick >= 18 && (this.phaseTick - 18) % 18 === 0 && this.phaseTick <= 108) {
       this.sfx.paint();
     }
@@ -628,11 +664,82 @@ export class Game {
   }
 
   private finishWin(): void {
-    this.score += this.bonus + this.rustBonus;
+    this.score += this.bonus + this.corrosionBonus;
     if (this.score > this.high) this.high = this.score;
     this.saveHigh();
     this.setPhase('won');
     this.sfx.win();
+  }
+
+  private startCollapse(): void {
+    if (this.phase !== 'playing') return;
+    this.corrosion = 1;
+    this.saveHigh();
+    this.fallers = this.makeFallers();
+    this.setPhase('collapsing');
+    this.sfx.collapse();
+  }
+
+  private stepCollapsing(): void {
+    this.phaseTick++;
+    const gacc = 0.18;
+    for (const f of this.fallers) {
+      if (this.phaseTick < f.delay) continue;
+      f.vy += gacc;
+      f.x += f.vx;
+      f.y += f.vy;
+      f.rot += f.vr;
+    }
+    if (this.phaseTick >= COLLAPSE_TICKS) this.setPhase('collapsed');
+  }
+
+  private makeFallers(): Faller[] {
+    const out: Faller[] = [];
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    const add = (kind: FallKind, x: number, y: number, delay: number, extra: Partial<Faller> = {}): void => {
+      out.push({
+        kind,
+        x,
+        y,
+        vx: rnd(-1.4, 1.4),
+        vy: rnd(-2.2, -0.2),
+        rot: 0,
+        vr: rnd(-0.1, 0.1),
+        delay,
+        i: 0,
+        w: 0,
+        h: 0,
+        color: 0,
+        ...extra,
+      });
+    };
+    const top = GIRDERS[TOP_GIRDER];
+    const mid = (top.x1 + top.x2) / 2;
+    // Beam snaps in two near the ladder.
+    add('beam', (top.x1 + mid) / 2, top.y1, 10, { w: mid - top.x1, h: 10, i: 0, vx: rnd(-2.2, -0.6) });
+    add('beam', (mid + top.x2) / 2, top.y1, 14, { w: top.x2 - mid, h: 10, i: 1, vx: rnd(0.6, 2.4), color: 1 });
+    GIRDERS.forEach((g, i) => {
+      if (i === TOP_GIRDER) return;
+      add('girder', (g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, 28 + i * 7, { i, w: g.x2 - g.x1, h: 10 });
+    });
+    LADDERS.forEach((l, i) => {
+      add('ladder', l.x, (l.top + l.bottom) / 2, 32 + i * 4, { i, h: l.bottom - l.top });
+    });
+    add('player', this.player.x, this.player.y, 26, { vr: rnd(-0.2, 0.2) });
+    add('boss', BOSS_X, surfaceY(GIRDERS[BOSS_GIRDER], BOSS_X), 30);
+    for (const b of this.barrels) add('bucket', b.x, b.y, 22 + Math.floor(rnd(0, 16)), { color: b.color, rot: b.spin });
+    for (const w of this.wrenches) if (!w.taken) add('brush', w.x, w.y, 34);
+    add('drum', PAINT_DRUM_X, surfaceY(GIRDERS[0], PAINT_DRUM_X) - 14, 36);
+    for (let s = 0; s < 18; s++) {
+      add('shard', mid + rnd(-80, 120), top.y1 + rnd(-4, 8), 12 + (s % 8), {
+        w: rnd(3, 10),
+        h: rnd(2, 6),
+        color: s % 3,
+        vx: rnd(-2.5, 2.5),
+        vy: rnd(-3, 0),
+      });
+    }
+    return out;
   }
 
   private saveHigh(): void {

@@ -57,4 +57,9 @@ export class Sfx {
     this.tone(240, 140, 0.09, 'triangle', 0.07);
     this.tone(180, 90, 0.1, 'sawtooth', 0.05, 0.03);
   }
+  collapse(): void {
+    [80, 70, 60, 48, 36, 24].forEach((f, i) => this.tone(f, f * 0.7, 0.28, 'sawtooth', 0.14, i * 0.12));
+    this.tone(200, 40, 0.5, 'square', 0.08, 0.15);
+    this.tone(120, 20, 0.7, 'triangle', 0.1, 0.4);
+  }
 }

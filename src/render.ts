@@ -6,6 +6,7 @@ import {
   PAINT,
   type Barrel,
   type BossId,
+  type Faller,
   type Game,
   type PaintColor,
   type Player,
@@ -22,7 +23,6 @@ import {
   LADDERS,
   type Ladder,
   PAINT_DRUM_X,
-  RUST_X,
   TOP_GIRDER,
   W,
   surfaceY,
@@ -63,6 +63,14 @@ export class Renderer {
   draw(game: Game): void {
     const ctx = this.ctx;
     const t = game.tick;
+    if (game.phase === 'collapsed') {
+      drawCollapsedScreen(ctx, game);
+      return;
+    }
+    if (game.phase === 'collapsing') {
+      drawCollapse(ctx, game, this.bg);
+      return;
+    }
     ctx.drawImage(this.bg, 0, 0);
     drawSea(ctx, t);
     drawFlare(ctx, t);
@@ -71,7 +79,7 @@ export class Renderer {
     for (const l of LADDERS) drawLadder(ctx, l);
     GIRDERS.forEach((g, i) => drawGirder(ctx, g, i === TOP_GIRDER));
     for (const s of game.splats) drawSplat(ctx, s);
-    drawRust(ctx, game, t);
+    drawCorrosion(ctx, game, t);
     drawPaintDrum(ctx, t, game.drumFlare, PAINT[game.drumColor] ?? PAINT[DEFAULT_PAINT]);
     drawBucketStack(ctx);
     drawBoss(ctx, t, game.boss.throwTick, game.phase === 'won', game.bossId, game.boss.paintColor);
@@ -546,99 +554,218 @@ function hash2(x: number, y: number, seed: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-function drawRust(ctx: Ctx, game: Game, t: number): void {
+function drawCorrosion(ctx: Ctx, game: Game, t: number): void {
   const g = GIRDERS[TOP_GIRDER];
   const y = g.y1;
-  const rust = game.rustSize;
+  const amount = game.corrosion;
+  if (amount <= 0 && game.phase !== 'won' && game.phase !== 'fixing') return;
+  const front = game.corrosionFrontX();
   const fixing = game.phase === 'fixing';
   const won = game.phase === 'won';
   const paintTick = fixing ? game.phaseTick : won ? 200 : 0;
   const cover = fixing || won ? Math.min(1, Math.max(0, (paintTick - 18) / 90)) : 0;
   const paint = paintOf(game.lastPaintColor);
-  const cx = RUST_X;
-  // Width along the deck grows with rust; height/pits too.
-  const half = 16 + rust * 42; // 16..58, platform is 52px either side of 208
-  const drop = 4 + rust * 22;
+  const drop = 4 + Math.min(1, amount) * 10;
 
-  const stamp = (kind: 'rust' | 'paint' | 'metal'): void => {
+  const stamp = (kind: 'corrosion' | 'paint' | 'metal', x0: number, x1: number): void => {
     const step = 2;
-    const d = kind === 'metal' ? 4 + rust * 8 : drop;
-    for (let dx = -half - 8; dx <= half + 8; dx += step) {
-      for (let dy = -10; dy <= d + 6; dy += step) {
-        const nx = dx / (half + 0.01);
-        const ny = dy / (d + 8);
-        // Irregular flaky blob + downward creep in the middle.
-        const edge = nx * nx + ny * ny * 0.7;
-        const n = hash2(cx + dx, y + dy, 7);
-        const flake = hash2(cx + Math.floor(dx / 3), y + Math.floor(dy / 3), 19);
-        if (edge > 0.95 + rust * 0.15 - flake * 0.35) continue;
-        if (dy < -6 && Math.abs(dx) > half * 0.4) continue;
-        const pit = hash2(cx + dx, y + dy, 31) > 0.84;
+    const d = kind === 'metal' ? 6 : drop;
+    for (let x = Math.floor(x0) - 4; x <= x1 + 2; x += step) {
+      const along = (x - x0) / Math.max(8, x1 - x0);
+      const frontJitter = (hash2(x, 3, 11) - 0.5) * 8;
+      if (kind === 'corrosion' && x < x0 + frontJitter) continue;
+      for (let dy = -2; dy <= d + 6; dy += step) {
+        const n = hash2(x, y + dy, 7);
+        const flake = hash2(Math.floor(x / 3), y + Math.floor(dy / 3), 19);
+        // Irregular underside drips, denser toward the right end.
+        const dripChance = dy > 6 ? 0.35 + along * 0.25 + flake * 0.2 : 1;
+        if (dy > 4 && n > dripChance) continue;
+        if (dy < 0 && hash2(x, dy, 5) > 0.7) continue;
+        const pit = hash2(x, y + dy, 31) > 0.86;
         let color: string;
         if (kind === 'metal') {
           color = pit ? '#8a96a2' : flake > 0.6 ? '#e8eef4' : n > 0.5 ? '#c5ced6' : '#a8b2bc';
         } else if (kind === 'paint') {
           color = pit ? paint.shade : n > 0.65 ? paint.hi : paint.fill;
-        } else {
-          // Orange-brown rust, darker pits, brighter flakes.
-          if (pit) color = '#3a1a0c';
-          else if (flake > 0.72) color = '#e08a2e';
-          else if (n > 0.6) color = '#c45a1a';
-          else if (n > 0.3) color = '#8a3a12';
-          else color = '#6a2a10';
-        }
+        } else if (pit) color = '#3a1a0c';
+        else if (flake > 0.72) color = '#e08a2e';
+        else if (n > 0.6) color = '#c45a1a';
+        else if (n > 0.3) color = '#8a3a12';
+        else color = '#6a2a10';
         ctx.fillStyle = color;
-        ctx.fillRect(cx + dx, y + dy - 4, step, step);
-      }
-    }
-    // Extra drips down a support under the patch, more as rust grows.
-    if (kind === 'rust' && rust > 0.25) {
-      const len = (rust - 0.25) * 50;
-      for (let i = 0; i < len; i += 2) {
-        const wiggle = Math.floor(hash2(9, i, 3) * 5) - 2;
-        const pit = hash2(1, i, 11) > 0.8;
-        ctx.fillStyle = pit ? '#3a1a0c' : hash2(2, i, 5) > 0.5 ? '#c45a1a' : '#8a3a12';
-        ctx.fillRect(cx - 18 + wiggle, y + 6 + i, 3 + (hash2(4, i, 8) > 0.6 ? 2 : 0), 3);
+        ctx.fillRect(x, y + dy, step, step);
       }
     }
   };
 
+  const right = g.x2;
   if (won || (fixing && cover >= 1)) {
-    stamp('metal');
-    // Sparkles on the fresh plate.
-    const spark = won || paintTick > 110;
-    if (spark) {
+    stamp('metal', front, right);
+    if (won || paintTick > 110) {
       ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 10; i++) {
         const tw = (Math.floor(t / 6) + i) % 8 < 5;
         if (!tw) continue;
-        const sx = cx + Math.floor(hash2(i, 2, 4) * half * 2 - half);
-        const sy = y - 6 + Math.floor(hash2(i, 3, 9) * 10);
+        const sx = Math.floor(front + hash2(i, 2, 4) * (right - front));
+        const sy = y - 4 + Math.floor(hash2(i, 3, 9) * 8);
         ctx.fillRect(sx, sy, 2, 2);
         ctx.fillRect(sx - 1, sy + 1, 4, 1);
         ctx.fillRect(sx + 1, sy - 1, 1, 4);
       }
     }
   } else if (fixing && cover > 0) {
-    stamp('rust');
-    // Clip-style coverage: overpaint a growing fraction of the blotch from the left.
+    stamp('corrosion', front, right);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(cx - half - 10, y - 16, (half * 2 + 20) * cover, drop + 30);
+    ctx.rect(front - 6, y - 8, (right - front + 12) * cover, drop + 20);
     ctx.clip();
-    stamp('paint');
+    stamp('paint', front, right);
     ctx.restore();
-  } else {
-    stamp('rust');
+  } else if (right - front > 2) {
+    stamp('corrosion', front, right);
   }
 
-  // Creak bubble while the rust is still live.
-  if (!fixing && !won && Math.floor(t / 40) % 3 !== 0) {
+  if (!fixing && !won && amount > 0.04 && Math.floor(t / 40) % 3 !== 0) {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('CREAK!', cx + 10 + half * 0.15, y - 16);
+    ctx.fillText('CREAK!', Math.min(right - 48, front + 6), y - 10);
   }
+}
+
+function drawHardHat(ctx: Ctx, hatTop: number): void {
+  const brimY = hatTop + 7;
+  ctx.fillStyle = C.hat;
+  // Rounded dome.
+  ctx.beginPath();
+  ctx.ellipse(0, brimY - 1, 11, 8, 0, Math.PI, 0);
+  ctx.fill();
+  // Brim.
+  ctx.beginPath();
+  ctx.ellipse(0, brimY, 14, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Centre ridge.
+  ctx.fillStyle = '#c99a00';
+  ctx.beginPath();
+  ctx.ellipse(0, hatTop + 5, 1.6, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawCollapse(ctx: Ctx, game: Game, bg: HTMLCanvasElement): void {
+  const tick = game.phaseTick;
+  const amp = tick < 24 ? 6 : Math.max(0, 5 - tick / 28);
+  const sx = Math.round(Math.sin(tick * 1.7) * amp);
+  const sy = Math.round(Math.cos(tick * 2.1) * amp * 0.6);
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.drawImage(bg, 0, 0);
+  drawSea(ctx, game.tick);
+  drawFlare(ctx, game.tick);
+  drawRigLegs(ctx);
+  for (const f of game.fallers) drawFaller(ctx, f, game);
+  ctx.restore();
+  if (tick > 100) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(1, (tick - 100) / 50)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawFaller(ctx: Ctx, f: Faller, game: Game): void {
+  ctx.save();
+  ctx.translate(f.x, f.y);
+  ctx.rotate(f.rot);
+  switch (f.kind) {
+    case 'girder': {
+      const g = GIRDERS[f.i]!;
+      const mx = (g.x1 + g.x2) / 2;
+      const my = (g.y1 + g.y2) / 2;
+      ctx.translate(-mx, -my);
+      drawGirder(ctx, g, false);
+      break;
+    }
+    case 'beam': {
+      ctx.fillStyle = C.steel;
+      ctx.fillRect(-f.w / 2, 0, f.w, f.h);
+      ctx.fillStyle = C.steelLight;
+      ctx.fillRect(-f.w / 2, 0, f.w, 1);
+      if (f.color === 1) {
+        // Right half still looks corroded as it falls.
+        ctx.fillStyle = '#8a3a12';
+        ctx.fillRect(-f.w / 2, 0, f.w, 6);
+        ctx.fillStyle = '#c45a1a';
+        for (let i = 0; i < f.w; i += 5) ctx.fillRect(-f.w / 2 + i, 6, 3, 4 + (i % 3));
+      }
+      break;
+    }
+    case 'ladder': {
+      const l = LADDERS[f.i]!;
+      ctx.translate(-l.x, -(l.top + l.bottom) / 2);
+      drawLadder(ctx, l);
+      break;
+    }
+    case 'player': {
+      const wet = paintOf(game.lastPaintColor).fill;
+      drawPlayer(ctx, { ...game.player, x: 0, y: 0, dir: 1, state: 'air' }, game.tick, 20, -1, wet);
+      break;
+    }
+    case 'boss': {
+      ctx.translate(-BOSS_X, 0);
+      // drawBoss translates by BOSS_X and feet; we already moved to faller x,y (feet).
+      // Shift back x, keep y at 0 relative? drawBoss uses surfaceY for feet.
+      // Instead draw a compact boss at origin:
+      drawBossAtOrigin(ctx, game);
+      break;
+    }
+    case 'bucket':
+      drawBucket(ctx, {
+        x: 0, y: 0, vx: 0, vy: 0, dir: 1, state: 'roll', girder: 0,
+        ladder: null, spin: 0, bounced: false, color: f.color,
+      });
+      break;
+    case 'brush':
+      drawBrush(ctx, 0, 0, f.rot, paintOf(game.lastPaintColor).fill);
+      break;
+    case 'drum':
+      ctx.fillStyle = '#8a929c';
+      ctx.fillRect(-12, -8, 24, 16);
+      ctx.fillStyle = '#d8dee4';
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'shard': {
+      ctx.fillStyle = f.color === 0 ? C.steel : f.color === 1 ? '#c45a1a' : C.steelDark;
+      ctx.fillRect(-f.w / 2, -f.h / 2, f.w, f.h);
+      break;
+    }
+    default:
+      break;
+  }
+  ctx.restore();
+}
+
+function drawBossAtOrigin(ctx: Ctx, game: Game): void {
+  // Reuse drawBoss by faking a translate inverse: drawBoss translates to BOSS_X, feet.
+  // We'll just call drawBoss after translating back so feet land on 0.
+  const feet = surfaceY(GIRDERS[BOSS_GIRDER], BOSS_X);
+  ctx.translate(-BOSS_X, -Math.round(feet));
+  drawBoss(ctx, game.tick, 0, false, game.bossId, game.boss.paintColor);
+}
+
+function drawCollapsedScreen(ctx: Ctx, game: Game): void {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  const blink = Math.floor(game.tick / 30) % 2 === 0;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ff4a4a';
+  ctx.font = 'bold 28px monospace';
+  ctx.fillText('GAME OVER', W / 2, H / 2 - 24);
+  ctx.fillStyle = blink ? C.hud : '#fff';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText('TRY AGAIN', W / 2, H / 2 + 12);
+  ctx.fillStyle = '#9fd0ff';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('B or ESC to choose boss', W / 2, H / 2 + 40);
 }
 
 // ------------------------------------------------------------------ actors
@@ -798,7 +925,7 @@ function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bos
   ctx.fillRect(-5, -40, 10, 8);
 
   // Arms, with the barrel held above the hard hat while winding up.
-  const armTop = hatTop - 4;
+  const armTop = hatTop - 8;
   if (lifting) {
     ctx.fillStyle = suit;
     ctx.fillRect(-26, armTop, 9, -armTop - 20);
@@ -806,7 +933,7 @@ function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bos
     ctx.fillStyle = hand;
     ctx.fillRect(-26, armTop, 9, 7);
     ctx.fillRect(17, armTop, 9, 7);
-    const by = hatTop - 16;
+    const by = hatTop - 18;
     uprightBucket(ctx, 0, by, paintOf(paintColor));
   } else if (thrown) {
     ctx.fillStyle = suit;
@@ -835,12 +962,8 @@ function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bos
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(face.canvas, faceX, faceY);
 
-  // Hard hat sized to the 18px head, perched on the hair.
-  ctx.fillStyle = C.hat;
-  ctx.fillRect(-11, hatTop, 22, 6);
-  ctx.fillRect(-13, hatTop + 5, 26, 2);
-  ctx.fillStyle = '#c99a00';
-  ctx.fillRect(-1, hatTop, 3, 6);
+  // Rounded hard hat: dome + brim, sitting on the hair.
+  drawHardHat(ctx, hatTop);
   ctx.restore();
 }
 
@@ -935,18 +1058,18 @@ function drawHud(ctx: Ctx, game: Game): void {
     ctx.fillRect(11 + i * 16, 41, 13, 2);
   }
 
-  // Rust spread meter.
-  const rustBar = (game.phase === 'won' || (game.phase === 'fixing' && game.phaseTick > 110))
+  // Corrosion spread meter (left, clear of the top beam).
+  const corrBar = (game.phase === 'won' || (game.phase === 'fixing' && game.phaseTick > 110))
     ? 0
-    : game.rustSize;
+    : game.corrosion;
   ctx.fillStyle = '#c45a1a';
-  ctx.font = 'bold 8px monospace';
-  ctx.fillText('RUST', 314, 50);
+  ctx.font = 'bold 7px monospace';
+  ctx.fillText('CORROSION', 12, 58);
   ctx.strokeStyle = '#c45a1a';
   ctx.lineWidth = 2;
-  ctx.strokeRect(338, 40, 62, 12);
-  ctx.fillStyle = rustBar > 0.75 && game.tick % 30 < 15 ? '#ff4040' : '#c45a1a';
-  ctx.fillRect(340, 42, Math.max(0, 58 * rustBar), 8);
+  ctx.strokeRect(12, 62, 80, 10);
+  ctx.fillStyle = corrBar > 0.75 && game.tick % 30 < 15 ? '#ff4040' : '#c45a1a';
+  ctx.fillRect(14, 64, Math.max(0, 76 * corrBar), 6);
 }
 
 
@@ -982,8 +1105,8 @@ function drawOverlay(ctx: Ctx, game: Game): void {
       break;
     case 'won':
       panel([
-        ['RUST FIXED!', '#7dff8a', 22],
-        [`Bonus ${game.bonus}   Rust ${game.rustBonus}`, '#fff', 13],
+        ['CORROSION FIXED!', '#7dff8a', 20],
+        [`Bonus ${game.bonus}   Corrosion ${game.corrosionBonus}`, '#fff', 12],
         [`Score ${game.score}`, '#fff', 14],
         [blink ? 'PRESS ENTER TO PLAY AGAIN' : '', C.hud, 12],
         ['B or ESC to choose boss', '#9fd0ff', 12],
