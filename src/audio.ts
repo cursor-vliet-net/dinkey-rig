@@ -53,4 +53,8 @@ export class Sfx {
   win(): void {
     [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this.tone(f, f, 0.14, 'square', 0.07, i * 0.12));
   }
+  paint(): void {
+    this.tone(240, 140, 0.09, 'triangle', 0.07);
+    this.tone(180, 90, 0.1, 'sawtooth', 0.05, 0.03);
+  }
 }

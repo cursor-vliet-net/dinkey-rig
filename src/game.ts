@@ -8,7 +8,8 @@ import {
   H,
   LADDERS,
   type Ladder,
-  OIL_DRUM_X,
+  PAINT_DRUM_X,
+  RUST_X,
   PLAYER_START,
   TOP_GIRDER,
   W,
@@ -44,9 +45,40 @@ const BOSS_KEY = 'rinkey-ding-boss';
 /** Collision / visual height of the boss, from feet to hard-hat top. */
 export const BOSS_H = 62;
 
-export type Phase = 'title' | 'select' | 'playing' | 'dying' | 'won' | 'gameover';
+export type Phase = 'title' | 'select' | 'playing' | 'dying' | 'fixing' | 'won' | 'gameover';
 type PlayerState = 'ground' | 'air' | 'ladder';
 type BarrelState = 'roll' | 'fall' | 'ladder';
+
+/** Paint colours for buckets, splats and the fix-up strokes. */
+export const PAINT = [
+  { fill: '#e23b2e', shade: '#9a1c16', hi: '#f0a8a2' }, // red
+  { fill: '#2e6fe2', shade: '#1a3f9a', hi: '#8fb0f0' }, // blue
+  { fill: '#f0d21a', shade: '#b8960c', hi: '#fff3a0' }, // yellow
+  { fill: '#f4f0e6', shade: '#b8b2a4', hi: '#ffffff' }, // white
+  { fill: '#3dcc4a', shade: '#1e8a28', hi: '#8ae090' }, // safety green
+  { fill: '#ff7a1a', shade: '#c4520a', hi: '#ffc08a' }, // safety orange
+] as const;
+export const DEFAULT_PAINT = 5;
+export const RUST_BONUS_MAX = 2000;
+const FIX_TICKS = 150;
+
+export interface PaintColor {
+  readonly fill: string;
+  readonly shade: string;
+  readonly hi: string;
+}
+
+export interface Splat {
+  x: number;
+  y: number;
+  girder: number;
+  color: number;
+  seed: number;
+}
+
+export function rustFromBonus(bonus: number): number {
+  return Math.min(1, 0.18 + 0.82 * (1 - bonus / BONUS_START));
+}
 
 export interface Player {
   x: number;
@@ -74,6 +106,7 @@ export interface Barrel {
   ladder: Ladder | null;
   spin: number;
   bounced: boolean;
+  color: number;
 }
 
 export interface Popup {
@@ -93,6 +126,8 @@ export interface Boss {
   cooldown: number;
   /** Ticks into current throw animation; 0 when idle. */
   throwTick: number;
+  /** Colour of the bucket currently being thrown. */
+  paintColor: number;
 }
 
 const THROW_GRAB = 36; // barrel lifted overhead
@@ -126,13 +161,20 @@ export class Game {
   bonus = BONUS_START;
   paused = false;
   drumFlare = 0;
+  drumColor = DEFAULT_PAINT;
 
   player!: Player;
   barrels: Barrel[] = [];
   popups: Popup[] = [];
   wrenches: Wrench[] = [];
-  boss: Boss = { cooldown: 0, throwTick: 0 };
+  splats: Splat[] = [];
+  boss: Boss = { cooldown: 0, throwTick: 0, paintColor: DEFAULT_PAINT };
   bossId: BossId = loadBoss();
+  /** Colour of the last bucket smashed; used to paint over the rust. */
+  lastPaintColor = DEFAULT_PAINT;
+  /** Frozen rust amount (0..1) at the moment the player reaches the patch. */
+  rustSize = rustFromBonus(BONUS_START);
+  rustBonus = 0;
   private barrelsThrown = 0;
 
   constructor(
@@ -145,6 +187,8 @@ export class Game {
   private newGame(): void {
     this.score = 0;
     this.lives = 3;
+    this.splats = [];
+    this.lastPaintColor = DEFAULT_PAINT;
     this.resetLevel();
     this.setPhase('playing');
   }
@@ -168,9 +212,11 @@ export class Game {
     this.barrels = [];
     this.popups = [];
     this.wrenches = WRENCH_SPOTS.map((s) => ({ x: s.x, y: surfaceY(GIRDERS[s.girder], s.x) - 40, taken: false }));
-    this.boss = { cooldown: 70, throwTick: 0 };
+    this.boss = { cooldown: 70, throwTick: 0, paintColor: DEFAULT_PAINT };
     this.barrelsThrown = 0;
     this.bonus = BONUS_START;
+    this.rustSize = rustFromBonus(BONUS_START);
+    this.rustBonus = 0;
   }
 
   private setPhase(p: Phase): void {
@@ -212,6 +258,9 @@ export class Game {
           }
         }
         break;
+      case 'fixing':
+        this.stepFixing();
+        break;
       case 'playing':
         if (input.wasPressed('pause')) this.paused = !this.paused;
         if (this.paused) return;
@@ -227,8 +276,10 @@ export class Game {
   private stepPlaying(): void {
     if (this.phaseTick % BONUS_STEP_TICKS === 0) {
       this.bonus = Math.max(0, this.bonus - 100);
+      this.rustSize = rustFromBonus(this.bonus);
       if (this.bonus === 0) return this.kill();
     }
+    this.rustSize = rustFromBonus(this.bonus);
     this.updatePlayer();
     if (this.phase !== 'playing') return;
     this.updateBoss();
@@ -293,7 +344,7 @@ export class Game {
         if (v !== 0) p.walkDist += CLIMB_SPEED;
         if (p.y <= l.top) {
           this.landOn(l.upper, l.top);
-          if (l.upper === TOP_GIRDER) this.win();
+          if (l.upper === TOP_GIRDER) this.startFix();
         } else if (p.y >= l.bottom) {
           this.landOn(l.lower, l.bottom);
         }
@@ -314,7 +365,7 @@ export class Game {
             if (prevY <= sPrev + 0.01 && p.y >= s) {
               if (s - p.airStartY > SAFE_FALL) return this.kill();
               this.landOn(i, s);
-              if (i === TOP_GIRDER) this.win();
+              if (i === TOP_GIRDER) this.startFix();
               return;
             }
           }
@@ -373,6 +424,7 @@ export class Game {
     }
     if (--b.cooldown <= 0) {
       b.throwTick = 1;
+      b.paintColor = Math.floor(Math.random() * PAINT.length);
       // Gets angrier as the level goes on.
       const min = Math.max(60, 120 - this.barrelsThrown * 3);
       b.cooldown = min + Math.floor(Math.random() * 80);
@@ -392,6 +444,7 @@ export class Game {
       ladder: null,
       spin: 0,
       bounced: false,
+      color: this.boss.paintColor,
     });
     this.barrelsThrown++;
     this.sfx.throw();
@@ -469,8 +522,9 @@ export class Game {
       }
     }
     this.barrels = this.barrels.filter((b) => {
-      if (b.girder === 0 && b.state === 'roll' && b.x <= OIL_DRUM_X + 10) {
-        this.drumFlare = 40; // barrel fed into the burning drum
+      if (b.girder === 0 && b.state === 'roll' && b.x <= PAINT_DRUM_X + 10) {
+        this.drumFlare = 40;
+        this.drumColor = b.color;
         return false;
       }
       return b.y < H + 30;
@@ -504,6 +558,15 @@ export class Game {
         smashed.add(b);
         this.addScore(300, b.x, b.y - 14);
         this.sfx.smash();
+        this.lastPaintColor = b.color;
+        const g = Math.max(0, Math.min(b.girder, GIRDERS.length - 1));
+        this.splats.push({
+          x: b.x,
+          y: surfaceY(GIRDERS[g], b.x),
+          girder: g,
+          color: b.color,
+          seed: (this.tick * 17 + Math.round(b.x) * 13) | 0,
+        });
         continue;
       }
       if (circleRect(b.x, b.y, BARREL_R - 2, px0, py0, px1, py1)) return this.kill();
@@ -527,8 +590,45 @@ export class Game {
     this.sfx.death();
   }
 
-  private win(): void {
-    this.score += this.bonus;
+  private startFix(): void {
+    if (this.phase !== 'playing') return;
+    this.rustSize = rustFromBonus(this.bonus);
+    this.rustBonus = Math.round((1 - this.rustSize) * RUST_BONUS_MAX);
+    const p = this.player;
+    p.state = 'ground';
+    p.girder = TOP_GIRDER;
+    p.ladder = null;
+    p.vx = p.vy = 0;
+    p.wrench = 60;
+    if (p.x > RUST_X) p.dir = -1;
+    else p.dir = 1;
+    p.y = surfaceY(GIRDERS[TOP_GIRDER], p.x);
+    this.setPhase('fixing');
+  }
+
+  private stepFixing(): void {
+    this.phaseTick++;
+    const p = this.player;
+    p.wrench = 60;
+    const target = RUST_X - 18;
+    if (Math.abs(p.x - target) > 1.2) {
+      p.dir = p.x < target ? 1 : -1;
+      p.x += p.dir * 1.2;
+      p.walkDist += 1.2;
+    } else {
+      p.x = target;
+      p.dir = 1;
+    }
+    p.y = surfaceY(GIRDERS[TOP_GIRDER], p.x);
+    // A stroke sound on each brush sweep.
+    if (this.phaseTick >= 18 && (this.phaseTick - 18) % 18 === 0 && this.phaseTick <= 108) {
+      this.sfx.paint();
+    }
+    if (this.phaseTick >= FIX_TICKS) this.finishWin();
+  }
+
+  private finishWin(): void {
+    this.score += this.bonus + this.rustBonus;
     if (this.score > this.high) this.high = this.score;
     this.saveHigh();
     this.setPhase('won');

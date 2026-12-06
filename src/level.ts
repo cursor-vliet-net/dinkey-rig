@@ -23,7 +23,7 @@ export interface Ladder {
 
 export const GIRDER_THICKNESS = 10;
 
-/** Index 0 is the bottom deck, 5 the boss deck, 6 the rescue platform. */
+/** Index 0 is the bottom deck, 5 the boss deck, 6 the rust platform. */
 export const GIRDERS: readonly Girder[] = [
   { x1: 0, y1: 494, x2: 448, y2: 484 },
   { x1: 0, y1: 414, x2: 412, y2: 428 },
@@ -45,7 +45,7 @@ export function spans(g: Girder, x: number): boolean {
   return x >= g.x1 && x <= g.x2;
 }
 
-/** Direction (+1 right / -1 left) in which a barrel rolls on this girder. */
+/** Direction (+1 right / -1 left) in which a bucket rolls on this girder. */
 export function downhill(g: Girder): 1 | -1 {
   return g.y2 > g.y1 ? 1 : -1;
 }
@@ -76,12 +76,14 @@ export const LADDERS: readonly Ladder[] = [
 ];
 
 export const PLAYER_START = { x: 64, girder: 0 } as const;
-export const OIL_DRUM_X = 20;
+export const PAINT_DRUM_X = 20;
 export const BOSS_X = 56;
 export const BARREL_SPAWN_X = 96;
-export const RESCUEE_X = 184;
+/** Centre of the rusty patch on the top platform. */
+export const RUST_X = 208;
+export const RESCUEE_X = RUST_X;
 
-/** Wrench power-ups: position of the hanging tool (centre). */
+/** Paint-brush pick-ups: position of the hanging tool (centre). */
 export const WRENCH_SPOTS: readonly { x: number; girder: number }[] = [
   { x: 400, girder: 2 },
   { x: 70, girder: 4 },

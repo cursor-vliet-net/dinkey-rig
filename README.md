@@ -1,12 +1,15 @@
-# RInkey Ding — Offshore Rescue
+# RInkey Ding — Offshore Repaint
 
 A single-level Donkey Kong-style game set on an offshore oil rig at night.
 TypeScript + Vite + HTML5 canvas, no framework. Graphics are drawn procedurally,
-except for two tiny embedded pixel-art faces used for the barrel-throwing boss.
+except for two tiny embedded pixel-art faces used for the bucket-throwing boss.
+
+Dodge the rolling paint buckets, smash them with a paint brush, and climb to the
+top to paint over a spreading rusty patch before the bonus runs out.
 
 ## Play
 
-- Online: https://cursor-vliet-net.github.io/dk-oilrig/ (GitHub Pages, served from `docs/`)
+- Online: https://cursor-vliet-net.github.io/dinkey-rig/ (GitHub Pages, served from `docs/`)
 - Offline, no npm: download `rinkey-ding.html` and open it in a browser. It is a single file with the game script inlined.
 
 ## Run from source
@@ -15,9 +18,22 @@ except for two tiny embedded pixel-art faces used for the barrel-throwing boss.
     npm run dev      # http://localhost:5174
     npm run build    # type-check + static build in dist/
 
+## How to win
+
+The top platform has a rusty patch that slowly spreads while you climb — a
+visible timer, also shown as a RUST bar in the HUD. Reach it and the roughneck
+paints it over in brush strokes, using the colour of the last bucket you smashed
+(safety orange if you smashed none). The plate turns to shiny fresh metal, and
+you score a rust bonus for how small the patch still is. Win screen: **RUST FIXED!**
+
+Paint brushes (wooden handle, metal ferrule, wet bristles) hang on the decks.
+While you hold one, you swing it; smashing a bucket is worth 300 points and
+leaves a lasting coloured splat on that deck. Buckets that roll into the MIX
+drum at the bottom splash colour into the tray.
+
 ## Boss select
 
-After the title screen, pick who throws the oil barrels: **Boss 1** or **Boss 2**.
+After the title screen, pick who throws the paint buckets: **Boss 1** or **Boss 2**.
 The chosen face sits on the boss, under a hard hat, with the same throwing animation.
 Your pick is remembered in `localStorage` and kept when you restart. From the game-over
 (or win) screen, press **B** or **Esc** to go back and choose again.
@@ -45,9 +61,9 @@ The standalone page is the Vite `index.html` with the bundled game script inline
 ## Code layout
 
 - `src/main.ts` fixed-timestep (60 Hz) loop
-- `src/game.ts` state machine, player / barrel / boss simulation, collisions, scoring
+- `src/game.ts` state machine, player / bucket / boss simulation, collisions, scoring
 - `src/level.ts` girder & ladder geometry
-- `src/render.ts` procedural renderer (sky, sea, flare stack, sprites, HUD, boss-select)
+- `src/render.ts` procedural renderer (sky, sea, rust, paint, sprites, HUD, boss-select)
 - `src/faces.ts` embedded pixel-art boss faces
 - `src/input.ts` keyboard with edge detection
 - `src/audio.ts` WebAudio beeps

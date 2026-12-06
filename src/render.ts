@@ -1,6 +1,16 @@
 /** Procedural canvas renderer: every sprite is drawn with primitives. */
 
-import { BARREL_R, type Barrel, type BossId, type Game, type Player } from './game';
+import {
+  BARREL_R,
+  DEFAULT_PAINT,
+  PAINT,
+  type Barrel,
+  type BossId,
+  type Game,
+  type PaintColor,
+  type Player,
+  type Splat,
+} from './game';
 import { faceSprite } from './faces';
 import {
   BOSS_GIRDER,
@@ -11,8 +21,8 @@ import {
   H,
   LADDERS,
   type Ladder,
-  OIL_DRUM_X,
-  RESCUEE_X,
+  PAINT_DRUM_X,
+  RUST_X,
   TOP_GIRDER,
   W,
   surfaceY,
@@ -33,6 +43,9 @@ const C = {
   boot: '#2a1a10',
   barrel: '#23466e',
   barrelBand: '#9cc3e8',
+  metal: '#9aa3ad',
+  metalDark: '#5c656e',
+  metalHi: '#d5dde4',
   text: '#ffffff',
   hud: '#ff5a3c',
 };
@@ -57,16 +70,20 @@ export class Renderer {
 
     for (const l of LADDERS) drawLadder(ctx, l);
     GIRDERS.forEach((g, i) => drawGirder(ctx, g, i === TOP_GIRDER));
-    drawOilDrum(ctx, t, game.drumFlare);
-    drawBarrelStack(ctx);
-    drawRescuee(ctx, t, game.phase === 'won');
-    drawBoss(ctx, t, game.boss.throwTick, game.phase === 'won', game.bossId);
+    for (const s of game.splats) drawSplat(ctx, s);
+    drawRust(ctx, game, t);
+    drawPaintDrum(ctx, t, game.drumFlare, PAINT[game.drumColor] ?? PAINT[DEFAULT_PAINT]);
+    drawBucketStack(ctx);
+    drawBoss(ctx, t, game.boss.throwTick, game.phase === 'won', game.bossId, game.boss.paintColor);
 
-    for (const w of game.wrenches) if (!w.taken) drawWrench(ctx, w.x, w.y + Math.sin(t / 12) * 2, -0.6);
-    for (const b of game.barrels) drawBarrel(ctx, b);
+    const wet = PAINT[game.lastPaintColor]?.fill ?? PAINT[DEFAULT_PAINT].fill;
+    for (const w of game.wrenches) if (!w.taken) drawBrush(ctx, w.x, w.y + Math.sin(t / 12) * 2, -0.6, wet);
+    for (const b of game.barrels) drawBucket(ctx, b);
 
     if (game.phase !== 'title' && game.phase !== 'select') {
-      drawPlayer(ctx, game.player, t, game.phase === 'dying' ? game.phaseTick : -1);
+      const deathTick = game.phase === 'dying' ? game.phaseTick : -1;
+      const paintTick = game.phase === 'fixing' ? game.phaseTick : -1;
+      drawPlayer(ctx, game.player, t, deathTick, paintTick, wet);
     }
 
     ctx.font = 'bold 12px monospace';
@@ -311,91 +328,346 @@ function drawLadder(ctx: Ctx, l: Ladder): void {
   ctx.fillRect(x1 - 1, top, 2, l.bottom - top);
 }
 
-function drawOilDrum(ctx: Ctx, t: number, flare: number): void {
+function paintOf(i: number): PaintColor {
+  return PAINT[((i % PAINT.length) + PAINT.length) % PAINT.length]!;
+}
+
+function drawPaintDrum(ctx: Ctx, t: number, flare: number, paint: PaintColor): void {
   const g = GIRDERS[0];
-  const base = surfaceY(g, OIL_DRUM_X);
-  const x = OIL_DRUM_X - 12;
-  const y = base - 30;
-  ctx.fillStyle = '#1d3d66';
-  ctx.fillRect(x, y, 24, 30);
-  ctx.fillStyle = C.barrelBand;
-  ctx.fillRect(x, y + 3, 24, 2);
-  ctx.fillRect(x, y + 25, 24, 2);
-  ctx.fillStyle = '#fff';
+  const base = surfaceY(g, PAINT_DRUM_X);
+  const x = PAINT_DRUM_X;
+  // Spill tray with a little pooled colour even when idle.
+  ctx.fillStyle = '#6a7180';
+  ctx.fillRect(x - 16, base - 8, 36, 8);
+  ctx.fillStyle = '#4a5160';
+  ctx.fillRect(x - 16, base - 2, 36, 2);
+  ctx.fillStyle = flare > 0 ? paint.fill : '#3dcc4a';
+  ctx.globalAlpha = flare > 0 ? 1 : 0.55;
+  ctx.fillRect(x - 13, base - 6, 30, 4);
+  ctx.globalAlpha = 1;
+  if (flare > 0) {
+    ctx.fillStyle = paint.hi;
+    ctx.globalAlpha = Math.min(1, flare / 20);
+    ctx.fillRect(x - 13, base - 6, 30, 2);
+    ctx.globalAlpha = 1;
+  }
+  // Open mixing drum, paint-stained.
+  const y = base - 28;
+  ctx.fillStyle = '#8a929c';
+  ctx.fillRect(x - 11, y + 6, 24, 16);
+  ctx.fillStyle = '#e23b2e';
+  ctx.fillRect(x - 11, y + 10, 4, 7);
+  ctx.fillStyle = '#2e6fe2';
+  ctx.fillRect(x + 9, y + 12, 4, 6);
+  ctx.fillStyle = '#f0d21a';
+  ctx.fillRect(x - 2, y + 18, 5, 3);
+  ctx.fillStyle = '#d8dee4';
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y + 6, 12, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = flare > 0 ? paint.fill : '#2a2420';
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y + 6, 9, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1a1a1a';
   ctx.font = 'bold 8px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('OIL', OIL_DRUM_X, y + 18);
-  // Fire on top.
-  const big = 1 + flare / 25;
-  for (let i = 0; i < 4; i++) {
-    const h = (8 + Math.abs(Math.sin(t / 4 + i * 1.7)) * 8) * big;
-    ctx.fillStyle = i % 2 ? '#ffd23a' : '#ff5a1a';
-    ctx.beginPath();
-    ctx.moveTo(x + 2 + i * 5, y);
-    ctx.lineTo(x + 5 + i * 5, y - h);
-    ctx.lineTo(x + 8 + i * 5, y);
-    ctx.fill();
+  ctx.fillText('MIX', x + 1, y + 19);
+  // Splash droplets when a bucket lands in the mixer.
+  if (flare > 0) {
+    const big = flare / 18;
+    for (let i = 0; i < 7; i++) {
+      const a = i * 0.9 + t / 6;
+      const h = (6 + (i % 3) * 4) * big * Math.abs(Math.sin(t / 3 + i));
+      ctx.fillStyle = i % 2 ? paint.hi : paint.fill;
+      const dx = Math.cos(a) * (4 + i);
+      ctx.beginPath();
+      ctx.ellipse(x + dx, y + 4 - h, 2, 3 + big, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
-function drawBarrelStack(ctx: Ctx): void {
+function drawBucketStack(ctx: Ctx): void {
   const g = GIRDERS[BOSS_GIRDER];
   const by = surfaceY(g, 14);
-  for (const [dx, dy] of [
-    [6, 0],
-    [20, 0],
-    [13, 1],
-  ] as const) {
-    const x = dx;
-    const y = by - 18 - dy * 18;
-    uprightBarrel(ctx, x, y);
+  const colors = [0, 2, 4];
+  for (const [i, [dx, dy]] of (
+    [
+      [6, 0],
+      [20, 0],
+      [13, 1],
+    ] as const
+  ).entries()) {
+    uprightBucket(ctx, dx, by - 16 - dy * 16, paintOf(colors[i]!));
   }
 }
 
-function uprightBarrel(ctx: Ctx, x: number, y: number): void {
-  ctx.fillStyle = C.barrel;
-  ctx.fillRect(x - 6, y, 12, 18);
-  ctx.fillStyle = C.barrelBand;
-  ctx.fillRect(x - 6, y + 3, 12, 1);
-  ctx.fillRect(x - 6, y + 14, 12, 1);
+function uprightBucket(ctx: Ctx, x: number, y: number, paint: PaintColor): void {
+  // Wooden-looking? No: metal pail, lid, handle, drips.
+  ctx.fillStyle = C.metalDark;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y + 2);
+  ctx.lineTo(x - 7, y + 16);
+  ctx.lineTo(x + 7, y + 16);
+  ctx.lineTo(x + 6, y + 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = paint.fill;
+  ctx.beginPath();
+  ctx.moveTo(x - 5, y + 5);
+  ctx.lineTo(x - 6, y + 15);
+  ctx.lineTo(x + 6, y + 15);
+  ctx.lineTo(x + 5, y + 5);
+  ctx.closePath();
+  ctx.fill();
+  // Drips.
+  ctx.fillStyle = paint.shade;
+  ctx.fillRect(x - 3, y + 8, 2, 6);
+  ctx.fillRect(x + 2, y + 7, 2, 5);
+  // Lid.
+  ctx.fillStyle = C.metalHi;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 2, 7, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = C.metalDark;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // Handle.
+  ctx.strokeStyle = '#2a2a2e';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y + 4, 7, Math.PI + 0.3, -0.3);
+  ctx.stroke();
 }
 
-// ------------------------------------------------------------------ actors
-
-function drawBarrel(ctx: Ctx, b: Barrel): void {
+function drawBucket(ctx: Ctx, b: Barrel): void {
+  const paint = paintOf(b.color);
   ctx.save();
   ctx.translate(Math.round(b.x), Math.round(b.y));
   if (b.state === 'ladder') {
-    // Seen end-on while dropping down a ladder.
-    ctx.fillStyle = C.barrel;
+    ctx.fillStyle = C.metal;
     ctx.beginPath();
-    ctx.ellipse(0, 0, BARREL_R + 3, BARREL_R - 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, BARREL_R + 2, BARREL_R - 2, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = C.barrelBand;
-    ctx.fillRect(-BARREL_R - 2, -3, 2 * BARREL_R + 4, 1);
-    ctx.fillRect(-BARREL_R - 2, 2, 2 * BARREL_R + 4, 1);
+    ctx.fillStyle = paint.fill;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, BARREL_R - 1, BARREL_R - 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = C.metalDark;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, BARREL_R + 2, BARREL_R - 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#2a2a2e';
+    ctx.beginPath();
+    ctx.arc(0, -2, BARREL_R, Math.PI + 0.4, -0.4);
+    ctx.stroke();
   } else {
     ctx.rotate(b.spin);
-    ctx.fillStyle = C.barrel;
+    // Paint-filled pail with a thin metal rim, tumbling on its side.
+    ctx.fillStyle = C.metal;
     ctx.beginPath();
     ctx.arc(0, 0, BARREL_R, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = C.barrelBand;
+    ctx.fillStyle = paint.fill;
+    ctx.beginPath();
+    ctx.arc(0, 0, BARREL_R - 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Small lid cap, not a half-circle.
+    ctx.fillStyle = C.metalHi;
+    ctx.beginPath();
+    ctx.arc(0, 0, BARREL_R - 0.5, -0.45, 0.45);
+    ctx.lineTo(0, 0);
+    ctx.fill();
+    ctx.strokeStyle = C.metalDark;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, BARREL_R, 0, Math.PI * 2);
+    ctx.stroke();
+    // Paint drips running down the side (rotate with the bucket).
+    ctx.fillStyle = paint.shade;
+    ctx.beginPath();
+    ctx.ellipse(-3, 3, 1.5, 3.4, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(2, 4, 1.3, 3.8, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = paint.hi;
+    ctx.fillRect(-4, -1, 2, 2);
+    // Wire handle.
+    ctx.strokeStyle = '#2a2a2e';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(0, 0, BARREL_R - 3, 0, Math.PI * 2);
+    ctx.arc(0, 0, BARREL_R + 3, -2.5, -0.6);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-BARREL_R + 3, 0);
-    ctx.lineTo(BARREL_R - 3, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#f2c230';
-    ctx.fillRect(-1.5, -BARREL_R + 1, 3, 3); // bung
   }
   ctx.restore();
 }
 
-function drawPlayer(ctx: Ctx, p: Player, t: number, deathTick: number): void {
+function drawSplat(ctx: Ctx, s: Splat): void {
+  const paint = paintOf(s.color);
+  const g = GIRDERS[s.girder];
+  if (!g) return;
+  const y = surfaceY(g, s.x);
+  ctx.save();
+  ctx.translate(Math.round(s.x), Math.round(y));
+  let seed = s.seed | 0;
+  const rnd = (): number => {
+    seed = (seed * 16807 + 0) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let i = 0; i < 6; i++) {
+    const ox = (rnd() - 0.5) * 16;
+    const oy = (rnd() - 0.6) * 5;
+    const rx = 3 + rnd() * 5;
+    const ry = 2 + rnd() * 3;
+    ctx.fillStyle = i % 2 ? paint.fill : paint.shade;
+    ctx.beginPath();
+    ctx.ellipse(ox, oy, rx, ry, (rnd() - 0.5) * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Drips down the girder face.
+  ctx.fillStyle = paint.shade;
+  for (let i = 0; i < 3; i++) {
+    const dx = (rnd() - 0.5) * 10;
+    const h = 4 + rnd() * 7;
+    ctx.fillRect(dx - 1, 1, 2, h);
+    ctx.beginPath();
+    ctx.arc(dx, 1 + h, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function hash2(x: number, y: number, seed: number): number {
+  let n = Math.imul(x + seed * 13, 374761393) + Math.imul(y - seed, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function drawRust(ctx: Ctx, game: Game, t: number): void {
+  const g = GIRDERS[TOP_GIRDER];
+  const y = g.y1;
+  const rust = game.rustSize;
+  const fixing = game.phase === 'fixing';
+  const won = game.phase === 'won';
+  const paintTick = fixing ? game.phaseTick : won ? 200 : 0;
+  const cover = fixing || won ? Math.min(1, Math.max(0, (paintTick - 18) / 90)) : 0;
+  const paint = paintOf(game.lastPaintColor);
+  const cx = RUST_X;
+  // Width along the deck grows with rust; height/pits too.
+  const half = 16 + rust * 42; // 16..58, platform is 52px either side of 208
+  const drop = 4 + rust * 22;
+
+  const stamp = (kind: 'rust' | 'paint' | 'metal'): void => {
+    const step = 2;
+    const d = kind === 'metal' ? 4 + rust * 8 : drop;
+    for (let dx = -half - 8; dx <= half + 8; dx += step) {
+      for (let dy = -10; dy <= d + 6; dy += step) {
+        const nx = dx / (half + 0.01);
+        const ny = dy / (d + 8);
+        // Irregular flaky blob + downward creep in the middle.
+        const edge = nx * nx + ny * ny * 0.7;
+        const n = hash2(cx + dx, y + dy, 7);
+        const flake = hash2(cx + Math.floor(dx / 3), y + Math.floor(dy / 3), 19);
+        if (edge > 0.95 + rust * 0.15 - flake * 0.35) continue;
+        if (dy < -6 && Math.abs(dx) > half * 0.4) continue;
+        const pit = hash2(cx + dx, y + dy, 31) > 0.84;
+        let color: string;
+        if (kind === 'metal') {
+          color = pit ? '#8a96a2' : flake > 0.6 ? '#e8eef4' : n > 0.5 ? '#c5ced6' : '#a8b2bc';
+        } else if (kind === 'paint') {
+          color = pit ? paint.shade : n > 0.65 ? paint.hi : paint.fill;
+        } else {
+          // Orange-brown rust, darker pits, brighter flakes.
+          if (pit) color = '#3a1a0c';
+          else if (flake > 0.72) color = '#e08a2e';
+          else if (n > 0.6) color = '#c45a1a';
+          else if (n > 0.3) color = '#8a3a12';
+          else color = '#6a2a10';
+        }
+        ctx.fillStyle = color;
+        ctx.fillRect(cx + dx, y + dy - 4, step, step);
+      }
+    }
+    // Extra drips down a support under the patch, more as rust grows.
+    if (kind === 'rust' && rust > 0.25) {
+      const len = (rust - 0.25) * 50;
+      for (let i = 0; i < len; i += 2) {
+        const wiggle = Math.floor(hash2(9, i, 3) * 5) - 2;
+        const pit = hash2(1, i, 11) > 0.8;
+        ctx.fillStyle = pit ? '#3a1a0c' : hash2(2, i, 5) > 0.5 ? '#c45a1a' : '#8a3a12';
+        ctx.fillRect(cx - 18 + wiggle, y + 6 + i, 3 + (hash2(4, i, 8) > 0.6 ? 2 : 0), 3);
+      }
+    }
+  };
+
+  if (won || (fixing && cover >= 1)) {
+    stamp('metal');
+    // Sparkles on the fresh plate.
+    const spark = won || paintTick > 110;
+    if (spark) {
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < 8; i++) {
+        const tw = (Math.floor(t / 6) + i) % 8 < 5;
+        if (!tw) continue;
+        const sx = cx + Math.floor(hash2(i, 2, 4) * half * 2 - half);
+        const sy = y - 6 + Math.floor(hash2(i, 3, 9) * 10);
+        ctx.fillRect(sx, sy, 2, 2);
+        ctx.fillRect(sx - 1, sy + 1, 4, 1);
+        ctx.fillRect(sx + 1, sy - 1, 1, 4);
+      }
+    }
+  } else if (fixing && cover > 0) {
+    stamp('rust');
+    // Clip-style coverage: overpaint a growing fraction of the blotch from the left.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - half - 10, y - 16, (half * 2 + 20) * cover, drop + 30);
+    ctx.clip();
+    stamp('paint');
+    ctx.restore();
+  } else {
+    stamp('rust');
+  }
+
+  // Creak bubble while the rust is still live.
+  if (!fixing && !won && Math.floor(t / 40) % 3 !== 0) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('CREAK!', cx + 10 + half * 0.15, y - 16);
+  }
+}
+
+// ------------------------------------------------------------------ actors
+
+function drawBrush(ctx: Ctx, x: number, y: number, angle: number, wet: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  // Wooden handle.
+  ctx.fillStyle = '#6a4218';
+  ctx.fillRect(-2, 0, 4, 16);
+  ctx.fillStyle = '#8a5a28';
+  ctx.fillRect(-1, 0, 2, 16);
+  // Metal ferrule.
+  ctx.fillStyle = '#c9d3dd';
+  ctx.fillRect(-3, -4, 6, 5);
+  ctx.fillStyle = '#8a96a0';
+  ctx.fillRect(-3, -2, 6, 1);
+  // Bristles, wet at the tip.
+  ctx.fillStyle = '#5a3a18';
+  ctx.fillRect(-3, -11, 6, 7);
+  ctx.fillStyle = wet;
+  ctx.fillRect(-3, -13, 2, 4);
+  ctx.fillRect(-1, -14, 2, 5);
+  ctx.fillRect(1, -12, 2, 3);
+  ctx.restore();
+}
+
+function drawPlayer(ctx: Ctx, p: Player, t: number, deathTick: number, paintTick: number, wet: string): void {
   ctx.save();
   ctx.translate(Math.round(p.x), Math.round(p.y));
 
@@ -451,7 +723,7 @@ function drawPlayer(ctx: Ctx, p: Player, t: number, deathTick: number): void {
     const s = stride ? -3 : 3;
     ctx.fillRect(-9, -24 + s, 3, 8);
     ctx.fillRect(6, -24 - s, 3, 8);
-  } else if (p.wrench > 0) {
+  } else if (p.wrench > 0 || paintTick >= 0) {
     ctx.fillRect(3, -20, 7, 3);
   } else {
     ctx.fillRect(-9, -18, 3, 7);
@@ -477,31 +749,17 @@ function drawPlayer(ctx: Ctx, p: Player, t: number, deathTick: number): void {
   ctx.fillStyle = '#fff3a0';
   ctx.fillRect(-3, -28, 3, 2);
 
-  if (p.wrench > 0 && deathTick < 0) {
-    const up = Math.floor(t / 8) % 2 === 0;
-    if (up) drawWrench(ctx, 9, -34, -0.3);
-    else drawWrench(ctx, 18, -16, Math.PI / 2 - 0.2);
+  if ((p.wrench > 0 || paintTick >= 0) && deathTick < 0) {
+    const up = paintTick >= 0
+      ? Math.floor(paintTick / 9) % 2 === 0
+      : Math.floor(t / 8) % 2 === 0;
+    if (up) drawBrush(ctx, 9, -34, -0.4, wet);
+    else drawBrush(ctx, 18, -16, Math.PI / 2 - 0.15, wet);
   }
   ctx.restore();
 }
 
-function drawWrench(ctx: Ctx, x: number, y: number, angle: number): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = '#c9d3dd';
-  ctx.fillRect(-2, -2, 4, 18); // handle
-  ctx.beginPath();
-  ctx.arc(0, -4, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.fillRect(-2, -12, 4, 7); // jaw opening
-  ctx.fillStyle = '#7d8a96';
-  ctx.fillRect(-1, 4, 2, 10);
-  ctx.restore();
-}
-
-function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bossId: BossId): void {
+function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bossId: BossId, paintColor: number): void {
   const g = GIRDERS[BOSS_GIRDER];
   const feet = surfaceY(g, BOSS_X);
   ctx.save();
@@ -548,12 +806,8 @@ function drawBoss(ctx: Ctx, t: number, throwTick: number, defeated: boolean, bos
     ctx.fillStyle = hand;
     ctx.fillRect(-26, armTop, 9, 7);
     ctx.fillRect(17, armTop, 9, 7);
-    const by = hatTop - 14;
-    ctx.fillStyle = C.barrel;
-    ctx.fillRect(-14, by, 28, 14);
-    ctx.fillStyle = C.barrelBand;
-    ctx.fillRect(-14, by + 3, 28, 2);
-    ctx.fillRect(-14, by + 10, 28, 2);
+    const by = hatTop - 16;
+    uprightBucket(ctx, 0, by, paintOf(paintColor));
   } else if (thrown) {
     ctx.fillStyle = suit;
     ctx.fillRect(-26, -38, 9, 22);
@@ -614,7 +868,7 @@ function drawSelect(ctx: Ctx, game: Game): void {
   ctx.fillText('CHOOSE YOUR BOSS', W / 2, py + 28);
   ctx.font = 'bold 11px monospace';
   ctx.fillStyle = '#9fd0ff';
-  ctx.fillText('Who throws the oil barrels?', W / 2, py + 46);
+  ctx.fillText('Who throws the paint buckets?', W / 2, py + 46);
 
   const ids: readonly BossId[] = [1, 2];
   const labels = ['Boss 1', 'Boss 2'];
@@ -651,54 +905,6 @@ function drawSelect(ctx: Ctx, game: Game): void {
   ctx.fillText(blink ? 'PRESS ENTER' : '', W / 2, py + panelH - 16);
 }
 
-function drawRescuee(ctx: Ctx, t: number, saved: boolean): void {
-  const g = GIRDERS[TOP_GIRDER];
-  ctx.save();
-  ctx.translate(RESCUEE_X, g.y1);
-  const wave = Math.floor(t / 12) % 2;
-  ctx.fillStyle = '#2a1a10';
-  ctx.fillRect(-5, -3, 4, 3);
-  ctx.fillRect(1, -3, 4, 3);
-  ctx.fillStyle = '#2e6fd8';
-  ctx.fillRect(-5, -12, 4, 9);
-  ctx.fillRect(1, -12, 4, 9);
-  ctx.fillRect(-6, -20, 12, 9);
-  ctx.fillStyle = '#e8f0ff';
-  ctx.fillRect(-6, -16, 12, 2);
-  ctx.fillStyle = '#2e6fd8';
-  ctx.fillRect(-9, -20, 3, 7);
-  if (saved || wave) ctx.fillRect(6, -30, 3, 11);
-  else ctx.fillRect(6, -26, 7, 3);
-  ctx.fillStyle = C.skin;
-  ctx.fillRect(-4, -26, 8, 6);
-  ctx.fillStyle = '#000';
-  ctx.fillRect(-2, -24, 1, 1);
-  ctx.fillRect(2, -24, 1, 1);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(-5, -30, 10, 4);
-  ctx.fillRect(-6, -27, 12, 2);
-  ctx.restore();
-
-  if (saved) {
-    heart(ctx, RESCUEE_X + 18, g.y1 - 44);
-  } else if (Math.floor(t / 40) % 3 !== 0) {
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('HELP!', RESCUEE_X + 12, g.y1 - 30);
-  }
-}
-
-function heart(ctx: Ctx, x: number, y: number): void {
-  ctx.fillStyle = '#ff3a6a';
-  ctx.beginPath();
-  ctx.arc(x - 4, y, 4, Math.PI, 0);
-  ctx.arc(x + 4, y, 4, Math.PI, 0);
-  ctx.lineTo(x, y + 9);
-  ctx.closePath();
-  ctx.fill();
-}
-
 // ------------------------------------------------------------------ HUD & overlays
 
 function drawHud(ctx: Ctx, game: Game): void {
@@ -728,7 +934,21 @@ function drawHud(ctx: Ctx, game: Game): void {
     ctx.fillRect(12 + i * 16, 38, 10, 4);
     ctx.fillRect(11 + i * 16, 41, 13, 2);
   }
+
+  // Rust spread meter.
+  const rustBar = (game.phase === 'won' || (game.phase === 'fixing' && game.phaseTick > 110))
+    ? 0
+    : game.rustSize;
+  ctx.fillStyle = '#c45a1a';
+  ctx.font = 'bold 8px monospace';
+  ctx.fillText('RUST', 314, 50);
+  ctx.strokeStyle = '#c45a1a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(338, 40, 62, 12);
+  ctx.fillStyle = rustBar > 0.75 && game.tick % 30 < 15 ? '#ff4040' : '#c45a1a';
+  ctx.fillRect(340, 42, Math.max(0, 58 * rustBar), 8);
 }
+
 
 function drawOverlay(ctx: Ctx, game: Game): void {
   const panel = (lines: [string, string, number][]) => {
@@ -750,7 +970,7 @@ function drawOverlay(ctx: Ctx, game: Game): void {
     case 'title':
       panel([
         ['RINKEY DING', C.hat, 26],
-        ['Offshore Rescue', '#9fd0ff', 13],
+        ['Offshore Repaint', '#9fd0ff', 13],
         ['', '#fff', 12],
         ['Arrows/WASD move & climb', '#fff', 12],
         ['Space jump   P pause   M mute', '#fff', 12],
@@ -762,8 +982,9 @@ function drawOverlay(ctx: Ctx, game: Game): void {
       break;
     case 'won':
       panel([
-        ['WORKER RESCUED!', '#7dff8a', 22],
-        [`Bonus ${game.bonus}   Score ${game.score}`, '#fff', 14],
+        ['RUST FIXED!', '#7dff8a', 22],
+        [`Bonus ${game.bonus}   Rust ${game.rustBonus}`, '#fff', 13],
+        [`Score ${game.score}`, '#fff', 14],
         [blink ? 'PRESS ENTER TO PLAY AGAIN' : '', C.hud, 12],
         ['B or ESC to choose boss', '#9fd0ff', 12],
       ]);
