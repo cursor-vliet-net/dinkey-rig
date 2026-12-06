@@ -1039,6 +1039,10 @@ function drawHud(ctx: Ctx, game: Game): void {
   ctx.fillStyle = C.text;
   ctx.fillText(pad(game.score), 12, 30);
   ctx.fillText(pad(game.high), 170, 30);
+  ctx.fillStyle = C.hud;
+  ctx.fillText('LEVEL', 268, 16);
+  ctx.fillStyle = C.text;
+  ctx.fillText(String(game.level), 268, 30);
 
   // Bonus box.
   ctx.strokeStyle = '#4ea3ff';
@@ -1108,7 +1112,7 @@ function drawOverlay(ctx: Ctx, game: Game): void {
         ['CORROSION FIXED!', '#7dff8a', 20],
         [`Bonus ${game.bonus}   Corrosion ${game.corrosionBonus}`, '#fff', 12],
         [`Score ${game.score}`, '#fff', 14],
-        [blink ? 'PRESS ENTER TO PLAY AGAIN' : '', C.hud, 12],
+        [blink ? `PRESS ENTER FOR LEVEL ${game.level + 1}` : '', C.hud, 12],
         ['B or ESC to choose boss', '#9fd0ff', 12],
       ]);
       break;

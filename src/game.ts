@@ -77,8 +77,13 @@ export interface Splat {
 }
 
 /** Corrosion amount (0..1) tied to the bonus timer. Starts as a sliver at the right end. */
-export function corrosionFromBonus(bonus: number): number {
-  return Math.min(1, 0.08 + 0.92 * 1.65 * (1 - bonus / BONUS_START));
+/** Each level makes the corrosion grow 20% faster than the one before. */
+export const LEVEL_SPEEDUP = 1.2;
+/** Each level the boss throws 10% more paint buckets. */
+export const BUCKET_RATE_PER_LEVEL = 1.1;
+export function corrosionFromBonus(bonus: number, level = 1): number {
+  const speed = 1.65 * Math.pow(LEVEL_SPEEDUP, level - 1);
+  return Math.min(1, 0.08 + 0.92 * speed * (1 - bonus / BONUS_START));
 }
 
 export type FallKind = 'girder' | 'beam' | 'ladder' | 'player' | 'boss' | 'bucket' | 'brush' | 'drum' | 'shard';
@@ -176,6 +181,7 @@ export class Game {
   score = 0;
   high = Number(localStorage.getItem(HIGH_SCORE_KEY) ?? 0) || 0;
   lives = 3;
+  level = 1;
   bonus = BONUS_START;
   paused = false;
   drumFlare = 0;
@@ -206,8 +212,17 @@ export class Game {
   private newGame(): void {
     this.score = 0;
     this.lives = 3;
+    this.level = 1;
     this.splats = [];
     this.lastPaintColor = DEFAULT_PAINT;
+    this.resetLevel();
+    this.setPhase('playing');
+  }
+
+  /** After a fix: carry score and lives into the next, faster level. */
+  private nextLevel(): void {
+    this.level++;
+    this.splats = [];
     this.resetLevel();
     this.setPhase('playing');
   }
@@ -234,7 +249,7 @@ export class Game {
     this.boss = { cooldown: 70, throwTick: 0, paintColor: DEFAULT_PAINT };
     this.barrelsThrown = 0;
     this.bonus = BONUS_START;
-    this.corrosion = corrosionFromBonus(BONUS_START);
+    this.corrosion = corrosionFromBonus(BONUS_START, this.level);
     this.corrosionBonus = 0;
     this.fallers = [];
   }
@@ -262,6 +277,9 @@ export class Game {
         }
         break;
       case 'won':
+        if (input.wasPressed('start')) this.nextLevel();
+        if (input.wasPressed('back')) this.setPhase('select');
+        break;
       case 'gameover':
       case 'collapsed':
         if (input.wasPressed('start')) this.newGame();
@@ -303,7 +321,7 @@ export class Game {
       this.bonus = Math.max(0, this.bonus - 100);
     }
     if (this.corrosion >= 1) return this.startCollapse();
-    this.corrosion = corrosionFromBonus(this.bonus);
+    this.corrosion = corrosionFromBonus(this.bonus, this.level);
     if (this.corrosion >= 1) return this.startCollapse();
     this.updatePlayer();
     if (this.phase !== 'playing') return;
@@ -453,7 +471,8 @@ export class Game {
       b.paintColor = Math.floor(Math.random() * PAINT.length);
       // Gets angrier as the level goes on.
       const min = Math.max(60, 120 - this.barrelsThrown * 3);
-      b.cooldown = min + Math.floor(Math.random() * 80);
+      // Each level throws 10% more buckets (shorter gaps between throws).
+      b.cooldown = Math.round((min + Math.floor(Math.random() * 80)) / Math.pow(BUCKET_RATE_PER_LEVEL, this.level - 1));
     }
   }
 
@@ -631,7 +650,7 @@ export class Game {
 
   private startFix(): void {
     if (this.phase !== 'playing') return;
-    this.corrosion = corrosionFromBonus(this.bonus);
+    this.corrosion = corrosionFromBonus(this.bonus, this.level);
     this.corrosionBonus = Math.round((1 - this.corrosion) * CORROSION_BONUS_MAX);
     const p = this.player;
     p.state = 'ground';

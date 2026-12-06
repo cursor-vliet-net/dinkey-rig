@@ -55,6 +55,10 @@ Your pick is remembered in `localStorage` and kept when you restart. From the ga
 | P | pause |
 | M | mute |
 
+## Levels
+
+Fixing the corrosion takes you to the next level, and your score and lives carry over. Each level makes the corrosion grow 20% faster and the boss throw 10% more paint buckets. Game over sends you back to level 1.
+
 ## Rebuild the single-file version
 
 The standalone page is the Vite `index.html` with the bundled game script inlined:
