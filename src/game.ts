@@ -82,7 +82,7 @@ export const LEVEL_SPEEDUP = 1.2;
 /** Each level the boss throws 10% more paint buckets. */
 export const BUCKET_RATE_PER_LEVEL = 1.1;
 export function corrosionFromBonus(bonus: number, level = 1): number {
-  const speed = 1.65 * Math.pow(LEVEL_SPEEDUP, level - 1);
+  const speed = 1.815 * Math.pow(LEVEL_SPEEDUP, level - 1);
   return Math.min(1, 0.08 + 0.92 * speed * (1 - bonus / BONUS_START));
 }
 
