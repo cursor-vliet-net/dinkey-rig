@@ -81,6 +81,8 @@ export interface Splat {
 export const LEVEL_SPEEDUP = 1.2;
 /** Each level the boss throws 10% more paint buckets. */
 export const BUCKET_RATE_PER_LEVEL = 1.1;
+/** Base bucket rate multiplier (1.1 = 10% more buckets than the original tuning). */
+export const BUCKET_BASE_RATE = 1.1;
 export function corrosionFromBonus(bonus: number, level = 1): number {
   const speed = 1.815 * Math.pow(LEVEL_SPEEDUP, level - 1);
   return Math.min(1, 0.08 + 0.92 * speed * (1 - bonus / BONUS_START));
@@ -472,7 +474,7 @@ export class Game {
       // Gets angrier as the level goes on.
       const min = Math.max(60, 120 - this.barrelsThrown * 3);
       // Each level throws 10% more buckets (shorter gaps between throws).
-      b.cooldown = Math.round((min + Math.floor(Math.random() * 80)) / Math.pow(BUCKET_RATE_PER_LEVEL, this.level - 1));
+      b.cooldown = Math.round((min + Math.floor(Math.random() * 80)) / (BUCKET_BASE_RATE * Math.pow(BUCKET_RATE_PER_LEVEL, this.level - 1)));
     }
   }
 
