@@ -5,6 +5,7 @@ import {
   DEFAULT_PAINT,
   PAINT,
   type Barrel,
+  BOSS_TRAITS,
   type BossId,
   type Faller,
   type Game,
@@ -991,7 +992,7 @@ function drawSelect(ctx: Ctx, game: Game): void {
   ctx.fillText('CHOOSE YOUR BOSS', W / 2, py + 28);
   ctx.font = 'bold 11px monospace';
   ctx.fillStyle = '#9fd0ff';
-  ctx.fillText('Who throws the paint buckets?', W / 2, py + 46);
+  ctx.fillText(game.pendingNextLevel ? `Who throws on level ${game.level + 1}?` : 'Who throws the paint buckets?', W / 2, py + 46);
 
   const ids: readonly BossId[] = [1, 2];
   const labels = ['Boss 1', 'Boss 2'];
@@ -1017,7 +1018,10 @@ function drawSelect(ctx: Ctx, game: Game): void {
     ctx.font = 'bold 13px monospace';
     ctx.fillStyle = selected ? C.hat : C.text;
     ctx.textAlign = 'center';
-    ctx.fillText(labels[i]!, sx + slotW / 2, sy + slotH + 20);
+    ctx.fillText(labels[i]!, sx + slotW / 2, sy + slotH + 18);
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#9fd0ff';
+    ctx.fillText(BOSS_TRAITS[id].label, sx + slotW / 2, sy + slotH + 31);
   });
 
   ctx.font = 'bold 11px monospace';
@@ -1113,7 +1117,7 @@ function drawOverlay(ctx: Ctx, game: Game): void {
         [`Bonus ${game.bonus}   Corrosion ${game.corrosionBonus}`, '#fff', 12],
         [`Score ${game.score}`, '#fff', 14],
         [blink ? `PRESS ENTER FOR LEVEL ${game.level + 1}` : '', C.hud, 12],
-        ['B or ESC to choose boss', '#9fd0ff', 12],
+        ['then choose your boss', '#9fd0ff', 12],
       ]);
       break;
     case 'gameover':

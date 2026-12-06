@@ -81,8 +81,11 @@ export interface Splat {
 export const LEVEL_SPEEDUP = 1.2;
 /** Each level the boss throws 10% more paint buckets. */
 export const BUCKET_RATE_PER_LEVEL = 1.1;
-/** Base bucket rate multiplier (1.1 = 10% more buckets than the original tuning). */
-export const BUCKET_BASE_RATE = 1.1;
+/** Boss traits: Boss 1 throws 20% more buckets, Boss 2's buckets roll 20% faster. */
+export const BOSS_TRAITS: Record<BossId, { rate: number; speed: number; label: string }> = {
+  1: { rate: 1.2, speed: 1, label: '+20% buckets' },
+  2: { rate: 1, speed: 1.2, label: '+20% speed' },
+};
 export function corrosionFromBonus(bonus: number, level = 1): number {
   const speed = 1.815 * Math.pow(LEVEL_SPEEDUP, level - 1);
   return Math.min(1, 0.08 + 0.92 * speed * (1 - bonus / BONUS_START));
@@ -184,6 +187,8 @@ export class Game {
   high = Number(localStorage.getItem(HIGH_SCORE_KEY) ?? 0) || 0;
   lives = 3;
   level = 1;
+  /** True when the select screen was opened after a win, so Enter starts the next level. */
+  pendingNextLevel = false;
   bonus = BONUS_START;
   paused = false;
   drumFlare = 0;
@@ -272,20 +277,29 @@ export class Game {
       case 'select':
         if (input.wasPressed('left')) this.bossId = 1;
         if (input.wasPressed('right')) this.bossId = 2;
-        if (input.wasPressed('back')) this.setPhase('title');
+        if (input.wasPressed('back')) this.setPhase(this.pendingNextLevel ? 'won' : 'title');
         if (input.wasPressed('start')) {
           saveBoss(this.bossId);
-          this.newGame();
+          if (this.pendingNextLevel) {
+            this.pendingNextLevel = false;
+            this.nextLevel();
+          } else this.newGame();
         }
         break;
       case 'won':
-        if (input.wasPressed('start')) this.nextLevel();
-        if (input.wasPressed('back')) this.setPhase('select');
+        // Pick a boss for the next level.
+        if (input.wasPressed('start') || input.wasPressed('back')) {
+          this.pendingNextLevel = true;
+          this.setPhase('select');
+        }
         break;
       case 'gameover':
       case 'collapsed':
         if (input.wasPressed('start')) this.newGame();
-        if (input.wasPressed('back')) this.setPhase('select');
+        if (input.wasPressed('back')) {
+          this.pendingNextLevel = false;
+          this.setPhase('select');
+        }
         break;
       case 'dying':
         if (++this.phaseTick >= DEATH_TICKS) {
@@ -474,7 +488,7 @@ export class Game {
       // Gets angrier as the level goes on.
       const min = Math.max(60, 120 - this.barrelsThrown * 3);
       // Each level throws 10% more buckets (shorter gaps between throws).
-      b.cooldown = Math.round((min + Math.floor(Math.random() * 80)) / (BUCKET_BASE_RATE * Math.pow(BUCKET_RATE_PER_LEVEL, this.level - 1)));
+      b.cooldown = Math.round((min + Math.floor(Math.random() * 80)) / (BOSS_TRAITS[this.bossId].rate * Math.pow(BUCKET_RATE_PER_LEVEL, this.level - 1)));
     }
   }
 
@@ -498,7 +512,7 @@ export class Game {
   }
 
   private updateBarrels(): void {
-    const speed = BARREL_SPEED + Math.min(0.5, this.barrelsThrown * 0.01);
+    const speed = (BARREL_SPEED + Math.min(0.5, this.barrelsThrown * 0.01)) * BOSS_TRAITS[this.bossId].speed;
     for (const b of this.barrels) {
       switch (b.state) {
         case 'roll': {

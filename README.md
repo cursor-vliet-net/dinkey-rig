@@ -57,7 +57,7 @@ Your pick is remembered in `localStorage` and kept when you restart. From the ga
 
 ## Levels
 
-Fixing the corrosion takes you to the next level, and your score and lives carry over. Each level makes the corrosion grow 20% faster and the boss throw 10% more paint buckets. Game over sends you back to level 1.
+Fixing the corrosion takes you to the next level, and your score and lives carry over. Each level makes the corrosion grow 20% faster and the boss throw 10% more paint buckets. After every level you choose a boss again: Boss 1 throws 20% more buckets, while Boss 2 throws the normal amount but the buckets roll 20% faster. Game over sends you back to level 1.
 
 ## Rebuild the single-file version
 
